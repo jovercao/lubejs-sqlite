@@ -3,151 +3,114 @@ import {
   ConnectOptions,
   DbProvider,
   ISOLATION_LEVEL,
+  Parameter,
   QueryResult,
 } from 'lubejs/core';
 import {
-  isolationLevelToTSQL,
-  normalDatas,
-  normalValue,
   prepareParameter,
 } from './types';
-import {
-  config as MssqlConfig,
-  Connection as MssqlConn,
-  IResult,
-} from '@jovercao/mssql';
-import { MssqlSqlOptions } from './sqlifier';
+import { Database, RunResult, Statement } from 'sqlite3';
+import { SqliteSqlifier, SqliteSqlOptions } from './sqlifier';
+import { basename, join } from 'path';
+import { readdirSync, statSync } from 'fs';
+import { readdir } from 'fs/promises';
 
-const DefaultConnectOptions: MssqlConfig = {
-  server: 'localhost',
-  // 端口号
-  port: 1433,
-  options: {
-    encrypt: false,
-    // 信任连接，不检查SSL证书
-    trustedConnection: true,
-    // 设置为不自动回滚
-    abortTransactionOnError: false,
-    /**
-     * 使用UTC存储日期，避免时区问题
-     */
-    useUTC: false,
-  },
-  // 请求超时时间
-  requestTimeout: 60000,
-  // 连接超时时间
-  connectionTimeout: 15000,
-  // 开启JSON
-  parseJSON: true,
-
-  // // 严格模式
-  // strict: true,
-};
-
-export function parseMssqlConfig(options: MssqlConnectOptions): MssqlConfig {
-  const mssqlOptions: MssqlConfig = Object.assign({}, DefaultConnectOptions);
-  // 避免对象污染
-  mssqlOptions.options = Object.assign({}, DefaultConnectOptions.options);
-
-  const keys = ['user', 'password', 'port', 'database'];
-  keys.forEach((key) => {
-    if (Reflect.has(options, key)) {
-      Reflect.set(mssqlOptions, key, Reflect.get(options, key));
-    }
-  });
-  mssqlOptions.server = options.host;
-  // mssqlOptions.pool = mssqlOptions.pool || {};
-  mssqlOptions.options = mssqlOptions.options || {};
-
-  if (options.instance) {
-    mssqlOptions.options.instanceName = options.instance;
-  }
-
-  // if (options.maxConnections !== undefined) {
-  //   mssqlOptions.pool.max = options.maxConnections;
-  // }
-  // if (options.minConnections) {
-  //   mssqlOptions.pool.min = options.minConnections;
-  // }
-  // if (options.recoveryConnection) {
-  //   mssqlOptions.pool.idleTimeoutMillis = options.recoveryConnection;
-  // }
-  if (options.connectionTimeout) {
-    mssqlOptions.options.connectTimeout = options.connectionTimeout;
-  }
-  if (options.requestTimeout) {
-    mssqlOptions.options.requestTimeout = options.requestTimeout;
-  }
-
-  if (options.encrypt) {
-    mssqlOptions.options.encrypt = options.encrypt;
-  }
-
-  if (options.useUTC !== undefined) {
-    mssqlOptions.options.useUTC = options.useUTC;
-  }
-  return mssqlOptions;
+export interface SqliteConnectOptions extends ConnectOptions {
+  /**
+   * 数据库文件所在的路径
+   */
+  path: string;
+  /**
+   * 数据库文件的扩展名（示例 .db），驱动会把path目录下的此扩展名的文件当作数据库使用
+   */
+  extname: string;
+  // mode: 'readonly' | 'readwrite' | 'create' | 'privatecache' | 'sharedcache';
+  /**
+   * 是否自动附加path目录下的所有数据库
+   */
+  autoAttach: boolean;
 }
 
-export class MssqlConnection extends Connection {
+const DefaultSqliteOptions: Partial<SqliteConnectOptions> = {
+  extname: '.db',
+  // 默认数据库
+  database: 'default',
+};
+
+export class SqliteConnection extends Connection {
+  constructor(provider: DbProvider, options: SqliteConnectOptions) {
+    super(provider, Object.assign({}, DefaultSqliteOptions, options));
+  }
+
   changeToSysdb(): Promise<void> {
     return this.changeDatabase('master');
   }
 
-  constructor(provider: DbProvider, options: MssqlConnectOptions) {
-    super(
-      provider,
-      Object.assign({ optimize: true, encrypt: false, useUTC: false }, options)
-    );
-  }
+  private _connection?: Database;
 
-  private _connection?: MssqlConn;
-  private _mssqlOptions?: MssqlConfig;
+  public readonly options!: SqliteConnectOptions;
 
-  public readonly options!: MssqlConnectOptions;
+  declare readonly sqlifier: SqliteSqlifier;
 
   protected async doBeginTrans(isolationLevel: ISOLATION_LEVEL): Promise<void> {
     // await this._connection!.beginTrans(toMssqlIsolationLevel(isolationLevel));
-    await this.doQuery(
-      `SET TRANSACTION ISOLATION LEVEL ${isolationLevelToTSQL(
-        isolationLevel
-      )};BEGIN TRANSACTION;`,
-      undefined,
-      true
-    );
+    await this.doQuery(`BEGIN TRANSACTION;`, undefined, true);
   }
 
   protected async createSavePoint(id: number): Promise<void> {
-    await this.doQuery('SAVE TRANSACTION ___trans___' + id, undefined, true);
+    await this.doQuery('SAVEPOINT ___trans___' + id, undefined, true);
   }
 
   protected async rollbackSavePoint(id: number): Promise<void> {
-    await this.doQuery(
-      'ROLLBACK TRANSACTION ___trans___' + id,
-      undefined,
-      true
-    );
+    await this.doQuery('ROLLBACK TO ___trans___' + id, undefined, true);
   }
 
   protected async doCommit(): Promise<void> {
-    await this.doQuery(`COMMIT TRANSACTION`, undefined, true);
-    // return this._connection!.commit();
+    await this.doQuery(`COMMIT`, undefined, true);
   }
 
   protected async doRollback(): Promise<void> {
-    await this.doQuery(`ROLLBACK TRANSACTION`, undefined, true);
-    // return this._connection!.rollback();
+    await this.doQuery(`ROLLBACK`, undefined, true);
   }
 
-  protected doOpen(): Promise<void> {
-    this._mssqlOptions = parseMssqlConfig(this.options);
-    this._connection = new MssqlConn(this._mssqlOptions);
-    return this._connection.open();
+  private resolveDbFile(dbname: string): string {
+    return join(this.options.path, dbname + this.options.extname);
+  }
+
+  protected async doOpen(): Promise<void> {
+    await new Promise<void>((resolve, reject) => {
+      this._connection = new Database(
+        this.resolveDbFile(this.options.database!),
+        (err) => {
+          if (err) return reject(err);
+          resolve();
+        }
+      );
+    });
+
+    if (this.options.autoAttach) {
+      const extname = this.options.extname.toLowerCase();
+      const files = (await readdir(this.options.path))
+        .map((file) => join(this.options.path, file))
+        .filter(
+          (file) =>
+            file.toLowerCase().endsWith(extname) && statSync(file).isFile()
+        );
+      // 自动附加数据库
+      for (const file of files) {
+        const dbname = basename(file.toLowerCase(), extname);
+        await this.doQuery(`ATTACH DATABASE ${file} ${dbname}`);
+      }
+    }
   }
 
   protected async doClose(): Promise<void> {
-    await this._connection!.close();
-    this._connection = undefined;
+    return new Promise((resolve, reject) => {
+      this._connection?.close((err) => {
+        if (err) return reject(err);
+        resolve();
+      });
+    });
   }
 
   protected doShutdown(): void {
@@ -159,84 +122,75 @@ export class MssqlConnection extends Connection {
    */
   getSchema(dbname?: string): any {
     throw new Error(
-      'This is a orm use kind, Pls import the full node module `lubejs-mssql`.'
+      'This is a orm use kind, Pls import the full node module `lubejs-sqlite`.'
     );
   }
 
   protected async doQuery(
     sql: string,
-    params?: any[],
+    params?: Parameter[],
     batch?: boolean
   ): Promise<QueryResult<any, any, any>> {
-    const request = this._connection!.request();
-    if (params) {
-      params.forEach((p) => {
-        prepareParameter(request, p);
-      });
+    // const request = this._connection!.prepare(sql);
+    const sqlParams: Record<string, any> = {};
+    params?.map?.((p) => {
+      sqlParams['$' + p.name] = prepareParameter(p);
+    });
+    if (batch) {
+      console.warn(`WARN: Sqlite not supported batch command.`);
     }
-    let res: IResult<any>;
-    try {
-      const useBatch = batch === undefined ? !this.options.optimize! : batch;
-      if (useBatch) {
-        res = await request.batch(sql);
-      } else {
-        res = await request.query(sql);
+
+    let rows: undefined | any[] = undefined;
+    const rowsets: any[] = [];
+    let rowsAffected = 0;
+
+    // 多行语句处理
+    if (sql.indexOf(this.sqlifier.options.separator) >= 0) {
+      const sqls = sql.split(this.sqlifier.options.separator);
+      for (const sql of sqls) {
+        const res = await this._runSql(sql, sqlParams);
+        rowsAffected += res.rowsAffected;
+        if (!rows) rows = res.rows;
+        rowsets.push();
       }
-    } catch (ex) {
-      await request.cancel();
-      throw ex;
+    } else {
+      ({ rows, rowsAffected } = await this._runSql(sql, sqlParams));
+      if (rows) {
+        rowsets.push(rows);
+      }
     }
-    res.recordsets.forEach((recordset) => normalDatas(recordset));
-    const result: QueryResult<any, any, any> = {
-      rows: res.recordset,
-      rowsAffected: res.rowsAffected[0],
-      output: res.output,
+    return {
+      rows: rows as any,
+      rowsAffected,
+      rowsets: rowsets as any,
     };
-    if (params) {
-      Object.entries(res.output).forEach(([name, value]) => {
-        const p = params.find((p) => p.name === name)!;
-        value = normalValue(value, request.parameters[name].type);
-        // 回写输出参数
-        p.value = res.output[name] = value;
-        if (p.name === this.sqlifier.options.returnParameterName) {
-          result.returnValue = value;
-        }
+  }
+
+  protected _runSql(
+    sql: string,
+    params: Record<string, any>
+  ): Promise<{
+    rows?: any[];
+    rowsAffected: number;
+  }> {
+    return new Promise((resolve, reject) => {
+      this._connection!.run(sql, params, function (this, error) {
+        if (error) return reject(error);
+        this.all((error, rows) => {
+          if (error) return reject(error);
+          resolve({
+            rows: rows || undefined,
+            rowsAffected: this.changes,
+          });
+        });
       });
-    }
-    if (res.recordsets) {
-      result.rowsets = res.recordsets as any;
-    }
-    return result;
+    });
   }
 
   protected reset(): Promise<void> {
     if (!this.opened) {
       throw new Error(`The connection is not opened yet.`);
     }
-    return this._connection!.reset();
+    return Promise.resolve();
   }
-}
-
-export interface MssqlConnectOptions extends ConnectOptions {
-  /**
-   * 实例名
-   */
-  instance?: string;
-  /**
-   * 是否启用加密
-   */
-  encrypt?: boolean;
-
-  /**
-   * 是否使用UTC时间，默认为true
-   */
-  useUTC?: boolean;
-
-  sqlOptions?: MssqlSqlOptions;
-
-  /**
-   * 开启性能优化，默认会使用 sp_executesql 来执行语句
-   * 但使用过程中可能会遇到问题，比如开启事物等
-   */
-  optimize?: boolean;
 }

@@ -1,4 +1,4 @@
-import { MssqlConnection, MssqlDbProvider } from '../core';
+import { SqliteConnection, MssqlDbProvider } from '../core';
 import { MssqlMigrateBuilder } from './migrate-builder';
 import { MssqlSchemaComparator } from './schema-comparator';
 import { MssqlSchemaLoader } from './schema-loader';
@@ -8,7 +8,7 @@ MssqlDbProvider.prototype.getMigrateBuilder = function () {
 };
 
 MssqlDbProvider.prototype.getSchemaLoader = function (
-  connection: MssqlConnection
+  connection: SqliteConnection
 ): MssqlSchemaLoader {
   return new MssqlSchemaLoader(connection);
 };

@@ -1,4 +1,3 @@
-import mssql, { ISqlType, ISqlTypeFactory } from '@jovercao/mssql';
 import {
   Binary,
   DbType,
@@ -18,102 +17,21 @@ import {
   formatTime,
 } from './date-format';
 
-const strTypeMapps: Record<string, any> = {};
-Object.entries(mssql.TYPES).forEach(([name, dbType]) => {
-  strTypeMapps[name.toUpperCase()] = dbType;
-});
 
-const typeReg =
-  /^\s*(?<type>\w+)\s*(?:\(\s*((?<max>max)|((?<p1>\d+)(\s*,\s*(?<p2>\d+))?))\s*\))?\s*$/i;
-
-export function parseRawTypeToMssqlType(type: string): ISqlType {
-  const matched = typeReg.exec(type);
-  if (!matched) {
-    throw new Error('Error mssql datat type: ' + type);
-  }
-  const sqlType = strTypeMapps[matched.groups!.type.toUpperCase()];
-  if (!sqlType) {
-    throw new Error('Unspport mssql data type:' + type);
-  }
-
-  if (matched.groups!.max) {
-    return sqlType(mssql.MAX);
-  }
-  if (matched.groups!.p2 !== undefined) {
-    return sqlType(
-      Number.parseInt(matched.groups!.p1),
-      Number.parseInt(matched.groups!.p2)
-    );
-  }
-  return sqlType(Number.parseInt(matched.groups!.p1));
-}
-
-/**
- * 将类型转换为mssql库类型。
- */
-export function toMssqlType(type: DbType): mssql.ISqlType {
-  if (Raw.isRaw(type)) {
-    return parseRawTypeToMssqlType(type.$sql);
-  }
-  switch (type.type) {
-    case 'BINARY':
-      return mssql.VarBinary(type.size === DbType.MAX ? mssql.MAX : type.size);
-    case 'BOOLEAN':
-      return mssql.Bit();
-    case 'DATE':
-      return mssql.Date();
-    case 'DATETIME':
-      return mssql.DateTime();
-    case 'DATETIMEOFFSET':
-      return mssql.DateTimeOffset();
-    case 'TIME':
-      return mssql.Time(3);
-    case 'FLOAT32':
-      return mssql.Real();
-    case 'FLOAT64':
-      return mssql.Float();
-    case 'INT8':
-      return mssql.TinyInt();
-    case 'INT16':
-      return mssql.SmallInt();
-    case 'INT32':
-      return mssql.Int();
-    case 'INT64':
-      return mssql.BigInt();
-    case 'DECIMAL':
-      return mssql.Decimal(type.precision, type.scale);
-    case 'STRING':
-      if (type.size === DbType.MAX) {
-        return mssql.NVarChar(mssql.MAX);
-      } else {
-        return mssql.NVarChar(type.size);
-      }
-    case 'UUID':
-      return mssql.UniqueIdentifier();
-    case 'ROWFLAG':
-      return mssql.BigInt();
-    case 'JSON':
-    case 'LIST':
-      return mssql.NVarChar(mssql.MAX);
+export function parseRawDbType(type: string): DbType {
+  type = type.toUpperCase();
+  switch (type) {
+    case 'INTEGER':
+      return DbType.int64;
+    case 'TEXT':
+      return DbType.string;
+    case 'REAL':
+      return DbType.float64;
+    case 'NONE':
+      return DbType.binary;
     default:
-      throw new Error(`Unsupport data type ${type['name']}`);
+      throw new Error(`Unknowne sqlite type ${type}.`)
   }
-}
-
-const IsolationLevelMapps = {
-  READ_COMMIT: mssql.ISOLATION_LEVEL.READ_COMMITTED,
-  READ_UNCOMMIT: mssql.ISOLATION_LEVEL.READ_UNCOMMITTED,
-  SERIALIZABLE: mssql.ISOLATION_LEVEL.SERIALIZABLE,
-  REPEATABLE_READ: mssql.ISOLATION_LEVEL.REPEATABLE_READ,
-  SNAPSHOT: mssql.ISOLATION_LEVEL.SNAPSHOT,
-};
-
-export function toMssqlIsolationLevel(level: ISOLATION_LEVEL): number {
-  const result = IsolationLevelMapps[level];
-  if (result === undefined) {
-    throw new Error('不受支持的事务隔离级别：' + level);
-  }
-  return result;
 }
 
 export function sqlifyDbType(type: DbType | Raw): string {
@@ -157,58 +75,6 @@ export function sqlifyDbType(type: DbType | Raw): string {
     default:
       throw new Error(`Unsupport data type ${type['type']}`);
   }
-}
-
-/**
- * 原始类型到DbType类型的映射
- */
-const rawToDbTypeMap: Record<string, keyof typeof DbType> = {
-  NCHAR: 'string',
-  NVARCHAR: 'string',
-  VARCHAR: 'string',
-  CHAR: 'string',
-  TEXT: 'string',
-  NTEXT: 'string',
-  INT: 'int32',
-  BIGINT: 'int64',
-  SMALLINT: 'int16',
-  TINYINT: 'int8',
-  DECIMAL: 'decimal',
-  NUMERIC: 'decimal',
-  REAL: 'float32',
-  FLOAT: 'float64',
-  DATE: 'date',
-  TIME: 'time',
-  DATETIME: 'datetime',
-  DATETIME2: 'datetime',
-  DATETIMEOFFSET: 'datetimeoffset',
-  BIT: 'boolean',
-  UNIQUEIDENTIFIER: 'uuid',
-  BINARY: 'binary',
-  VARBINARY: 'binary',
-  IMAGE: 'binary',
-  TIMESTAMP: 'rowflag',
-  ROWVERSION: 'rowflag',
-};
-
-export function parseRawDbType(type: string): DbType {
-  const matched = typeReg.exec(type);
-  if (!matched) {
-    throw new Error('Error mssql datat type: ' + type);
-  }
-  const dbTypeKey = rawToDbTypeMap[matched.groups!.type.toUpperCase()];
-  if (!dbTypeKey) {
-    throw new Error('Unknown or unspport mssql data type:' + type);
-  }
-
-  const dbTypeFactory = DbType[dbTypeKey];
-  if (matched.groups!.max) {
-    return Reflect.apply(dbTypeFactory as Function, DbType, [DbType.MAX]);
-  }
-  return Reflect.apply(dbTypeFactory as Function, DbType, [
-    Number.parseInt(matched.groups!.p1),
-    Number.parseInt(matched.groups!.p2),
-  ]);
 }
 
 /**
@@ -317,26 +183,11 @@ function literalToSql(value: Scalar): string {
   return "'" + JSON_TYPE_PATTERN + JSON.stringify(value) + "'";
 }
 
-/**
- * 使mssql返回的数据类型符合lubejs类
- */
-export function normalDatas(datas: mssql.IRecordSet<any>): any[] {
-  return datas.map((row) => {
-    for (const [column, { type }] of Object.entries(datas.columns)) {
-      row[column] = normalValue(row[column], type);
-    }
-  });
-}
-
-export function isSqlType(
-  type: ISqlType | (() => mssql.ISqlType),
-  expect: ISqlTypeFactory
-): boolean {
-  return type === expect || (type as ISqlType).type === expect;
-}
-
-export function prepareParameter(request: mssql.Request, p: Parameter) {
+export function prepareParameter(p: Parameter) {
   let value: any = p.value;
+  if (p.direction === 'OUT' || p.direction === 'INOUT') {
+    throw new Error(`Sqlite is not support out parameter.`);
+  }
   if (value !== undefined && value !== null) {
     switch (p.type.type) {
       case 'TIME':
@@ -360,77 +211,7 @@ export function prepareParameter(request: mssql.Request, p: Parameter) {
     }
   }
 
-  const mssqlType: mssql.ISqlType = toMssqlType(p.type);
-  if (p.direction === 'IN') {
-    request.input(p.name, mssqlType, value);
-  } else {
-    if (!p.type) {
-      throw new Error('输出参数必须指定参数类型！');
-    }
-    request.output(p.name, mssqlType, value);
-  }
-}
-export const JSON_TYPE_PATTERN = '';
-
-export function normalValue(
-  value: any,
-  type: ISqlType | (() => mssql.ISqlType)
-): any {
-  if (value === undefined || value === null) {
-    return value;
-  }
-  if (isSqlType(type, mssql.NVarChar) || isSqlType(type, mssql.VarChar)) {
-    // 如果可能是json，则尝试反序列化JSON对象{}
-    if (
-      // Json类型
-      (value.startsWith(JSON_TYPE_PATTERN + '{') && value.endsWith('}')) ||
-      // List类型
-      (value.startsWith(JSON_TYPE_PATTERN + '[') && value.endsWith(']'))
-    ) {
-      try {
-        return JSON.parse(value.substring(JSON_TYPE_PATTERN.length));
-      } catch {
-        return value;
-      }
-    }
-  } else if (isSqlType(type, mssql.BigInt)) {
-    return BigInt(value);
-  } else if (isSqlType(type, mssql.Time)) {
-    if (value instanceof Date) {
-      return new Time(
-        value.getHours(),
-        value.getMinutes(),
-        value.getSeconds(),
-        value.getMilliseconds()
-      );
-    } else {
-      return new Time(value);
-    }
-  } else if (isSqlType(type, mssql.Decimal) || isSqlType(type, mssql.Numeric)) {
-    return new Decimal(value);
-  } else if (isSqlType(type, mssql.UniqueIdentifier)) {
-    return new Uuid(value);
-  }
   return value;
 }
 
-export function isolationLevelToTSQL(isolationLevel: ISOLATION_LEVEL) {
-  switch (isolationLevel) {
-    case ISOLATION_LEVEL.READ_UNCOMMIT:
-      return 'READ UNCOMMITTED';
-    case ISOLATION_LEVEL.READ_COMMIT:
-      return 'READ COMMITTED';
-    case ISOLATION_LEVEL.REPEATABLE_READ:
-      return 'REPEATABLE READ';
-    case ISOLATION_LEVEL.SERIALIZABLE:
-      return 'SERIALIZABLE';
-    case ISOLATION_LEVEL.SNAPSHOT:
-      return 'SNAPSHOT';
-  }
-  return '';
-}
-
-mssql.map.register(Number, mssql.BigInt);
-mssql.map.register(Decimal, mssql.Decimal);
-mssql.map.register(Uuid, mssql.UniqueIdentifier);
-mssql.map.register(Time, mssql.Time);
+export const JSON_TYPE_PATTERN = '';

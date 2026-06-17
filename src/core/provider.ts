@@ -1,6 +1,6 @@
 import { Connection, DbProvider } from 'lubejs/core';
-import { MssqlConnection } from './connection';
-import { MssqlSqlOptions, MssqlSqlifier } from './sqlifier';
+import { SqliteConnection } from './connection';
+import { SqliteSqlOptions, SqliteSqlifier } from './sqlifier';
 import { MssqlVirtualTranslator } from './virtual-translator';
 import { MssqlConnectOptions } from './connection';
 import { SchemaComparator } from 'lubejs/migrate/schema-comparator';
@@ -8,8 +8,8 @@ import { SchemaComparator } from 'lubejs/migrate/schema-comparator';
 export const DIALECT = 'mssql';
 
 export class MssqlDbProvider implements DbProvider {
-  constructor(sqlOptions?: MssqlSqlOptions) {
-    this.sqlifier = new MssqlSqlifier(sqlOptions);
+  constructor(sqlOptions?: SqliteSqlOptions) {
+    this.sqlifier = new SqliteSqlifier(sqlOptions);
   }
 
   getSchemaComparator(): SchemaComparator {
@@ -24,16 +24,16 @@ export class MssqlDbProvider implements DbProvider {
     );
   }
 
-  readonly sqlifier: MssqlSqlifier;
+  readonly sqlifier: SqliteSqlifier;
 
   /**
    * 获取一个新的连接
    */
   getConnection(options: MssqlConnectOptions): Connection {
-    return new MssqlConnection(this, options);
+    return new SqliteConnection(this, options);
   }
 
-  getSchemaLoader(connection: MssqlConnection): any {
+  getSchemaLoader(connection: SqliteConnection): any {
     throw new Error(
       `SchemaLoader is the functional by full pack, pls use 'import 'lubejs' if want to use it.`
     );

@@ -59,37 +59,49 @@ import {
   CreateSchema,
   DropSchema,
   BuiltIn,
+  SqlCommand,
 } from 'lubejs/core';
 import { MssqlVirtualTranslator } from './virtual-translator';
-import { sqlifyDbType, parseRawDbType, sqlifyLiteral } from './types';
+import { parseRawDbType, sqlifyDbType, sqlifyLiteral } from './types';
 
-export type MssqlSqlOptions = SqlOptions;
+export interface SqliteSqlOptions extends SqlOptions {
+  // 语句分隔符，不使用 ; 是为了更方便分割多语句字符串。
+  separator: string;
+  // 数据库文件扩展名
+  extname: string;
+}
 
 /**
  * 默认编译选项
  */
-export const DefaultSqlOptions: MssqlSqlOptions = {
+export const DefaultSqlOptions: SqliteSqlOptions = {
   defaultSchema: 'dbo',
+  extname: '.db',
+
+  /**
+   * 语句间隔符
+   */
+  separator: '_#;#_',
 
   strict: true,
   /**
    * 标识符引用，左
    */
-  quotedLeft: '[',
+  quotedLeft: '"',
   /**
    * 标识符引用，右
    */
-  quotedRight: ']',
+  quotedRight: '"',
 
   /**
    * 参数前缀
    */
-  parameterPrefix: '@',
+  parameterPrefix: '$',
 
   /**
    * 变量前缀
    */
-  variantPrefix: '@',
+  variantPrefix: 'UNSUPPORT',
 
   /**
    * 集合别名连接字符，默认为 ''
@@ -97,17 +109,19 @@ export const DefaultSqlOptions: MssqlSqlOptions = {
   setsAliasJoinWith: 'AS',
 
   /**
-   * 输出参数尾词
-   */
-  parameterOutWord: 'OUT',
-
-  /**
    * 字段别名连接字符器，默认为 ''
    */
   fieldAliasJoinWith: 'AS',
+
+  /**
+   * 输出参数尾词
+   */
+  parameterOutWord: 'UNSUPPORT',
 };
 
-export class MssqlSqlifier extends Sqlifier {
+export class SqliteSqlifier extends Sqlifier {
+  declare options: SqliteSqlOptions;
+
   protected sqlifyCreateSchema(statement: CreateSchema): string {
     return `CREATE SCHEMA ${this.quoted(statement.$name)}`;
   }
@@ -118,13 +132,12 @@ export class MssqlSqlifier extends Sqlifier {
     if (direction === 'IN') {
       return '';
     }
-
-    return 'OUTPUT';
+    throw new Error(`Sqlite not support output parameter.`);
   }
 
   readonly virtualTranslator = new MssqlVirtualTranslator(this);
 
-  constructor(options: MssqlSqlOptions | undefined) {
+  constructor(options: SqliteSqlOptions | undefined) {
     super(Object.assign({}, DefaultSqlOptions, options));
   }
 
@@ -132,32 +145,7 @@ export class MssqlSqlifier extends Sqlifier {
     args: (BuiltIn | Expression<Scalar>)[],
     params?: Set<Parameter<Scalar, string>>
   ): string {
-    return args
-      .map((ast) => {
-        // if (
-        //   ScalarFuncInvoke.isScalarFuncInvoke(ast) ||
-        //   (VirtualExpression.isVirtualExpression(ast) &&
-        //     ast.$name === SQL.convert.name)
-        // ) {
-        //   throw new Error(
-        //     `Mssql not allowed invoke/convert expression in store procedure execute arguments.`
-        //   );
-        // }
-        // 存储过程参数中不能附带类型
-        if (Literal.isLiteral(ast)) {
-          // TIPS: 存储过程调用中，不允许出现类型转换及函数调用等
-          return this.sqlifyLiteral(ast.$value);
-        }
-        if (BuiltIn.isBuiltIn(ast)) {
-          return this.sqlifyBuildIn(ast);
-        }
-        let sql = this.sqlifyExpression(ast, params);
-        if (Parameter.isParameter(ast)) {
-          sql += ' ' + this.sqlifyDirection(ast.direction);
-        }
-        return sql;
-      })
-      .join(', ');
+    throw new Error(`Sqlite not support procedure.`);
   }
 
   private parseQuotedName(name: string): string {
@@ -187,70 +175,47 @@ export class MssqlSqlifier extends Sqlifier {
   protected sqlifyDropTable(statement: DropTable): string {
     let sql = '';
     const name = this.sqlifyObjectName(statement.$name);
+    sql += 'DROP TABLE ';
     if (statement.$behavior === 'DROP_IF_EXISTS') {
-      sql += `IF (OBJECT_ID(${this.sqlifyLiteral(name)}) IS NOT NULL) `;
+      sql += `IF EXISTS `;
     }
-    sql += `DROP TABLE ${name}`;
+    sql += name;
     return sql;
   }
 
   protected sqlifyDropView(statement: DropView): string {
     let sql = '';
     const name = this.sqlifyObjectName(statement.$name);
+    sql += 'DROP VIEW ';
     if (statement.$behavior === 'DROP_IF_EXISTS') {
-      sql += `IF (OBJECT_ID(${this.sqlifyLiteral(name)}) IS NOT NULL)\n`;
+      sql += 'IF EXISTS ';
     }
-    sql += `DROP VIEW ${name}`;
+    sql += name;
     return sql;
   }
 
   protected sqlifyCreateDatabase(statement: CreateDatabase): string {
-    let sql = '';
-    if (statement.$behavior === 'CREATE_IF_NOT_EXISTS') {
-      sql += `IF (DB_ID(${this.sqlifyLiteral(statement.$name)}) IS NULL)\n`;
-    }
-    //  else if (statement.$behavior === 'CREATE_OR_REPLACE') {
-    //   sql += `IF (db_id(${this.sqlifyLiteral(
-    //     statement.$name
-    //   )}) is not null) DROP DATABASE ${this.quoted(statement.$name)}\n`;
-    // }
-    sql += `CREATE DATABASE ${this.quoted(statement.$name)}`;
-    if (statement.$collate) {
-      sql += ' COLLATE ' + statement.$collate;
-    }
-    return sql;
+    return `ATTACH DATABASE ${statement.$name}.db as ${this.quoted(
+      statement.$name
+    )}`;
   }
+
   protected sqlifyAlterDatabase(statement: AlterDatabase): string {
-    return `ALTER DATABASE ${this.sqlifyObjectName(statement.$name)} COLLATE ${
-      statement.$collate
-    }`;
+    throw new Error('not support.');
   }
   protected sqlifyDropDatabase(statement: DropDatabase): string {
-    let sql = '';
     if (statement.$behavior === 'DROP_IF_EXISTS') {
-      sql += `IF (DB_ID(${this.sqlifyLiteral(statement.$name)}) IS NOT NULL) `;
+      throw new Error(``);
     }
-    sql += `DROP DATABASE ${this.quoted(statement.$name)}`;
-    return sql;
+    return `DETACH DATABASE ${this.sqlifyObjectName(statement.$name)}`;
   }
-  protected sqlifyExecute(exec: Execute, params: Set<Parameter>): string {
-    const returnParam = SQL.output(
-      this.options.returnParameterName!,
-      DbType.int32
-    );
-    return (
-      'EXECUTE ' +
-      this.sqlifyParameter(returnParam, params) +
-      ' = ' +
-      this.sqlifyIdentifier(exec.$proc) +
-      ' ' +
-      this.sqlifyExecuteArgumentList(exec.$args, params)
-    );
+  protected sqlifyExecute(exec: Execute, params: Parameter[]): string {
+    throw new Error(`Sqlite not support procedure.`);
   }
 
   protected sqlifyBinaryOperation(
     exp: BinaryOperation,
-    params?: Set<Parameter>
+    params?: Parameter[]
   ): string {
     if (exp.$operator === BINARY_OPERATION_OPERATOR.SHL) {
       return `${this.sqlifyExpression(
@@ -274,48 +239,20 @@ export class MssqlSqlifier extends Sqlifier {
   }
 
   sqlifyContinue(statement: Continue): string {
-    return 'CONTINUE';
+    throw new Error(`Sqlite not support program.`);
   }
   sqlifyBreak(statement: Break): string {
-    return 'BREAK';
+    throw new Error(`Sqlite not support program.`);
   }
-  sqlifyWhile(statement: While, params?: Set<Parameter>): string {
-    this.assertAst(
-      statement.$statement,
-      'In while statement, do statement not found.'
-    );
-    let sql = `WHILE (${this.sqlifyCondition(statement.$condition)}) \n`;
-    sql += this.sqlifyStatement(statement.$statement, params);
-    return sql;
+  sqlifyWhile(statement: While, params?: Parameter[]): string {
+    throw new Error(`Sqlite not support program.`);
   }
-  sqlifyIf(statement: If, params?: Set<Parameter>): string {
-    this.assertAst(
-      statement.$then,
-      'In if statement, then statement not found.'
-    );
-    let sql = `IF (${this.sqlifyCondition(
-      statement.$condition,
-      params
-    )})\n  ${this.sqlifyStatement(statement.$then, params)}\n  `;
-    if (statement.$elseif && statement.$elseif.length > 0) {
-      sql += statement.$elseif
-        .map(([condition, statement]) => {
-          this.assertAst(statement, 'In if statement, elseif then not found');
-          return `ELSE IF (${this.sqlifyCondition(
-            condition
-          )}) ${this.sqlifyStatement(statement)}`;
-        })
-        .join('\n  ');
-    }
-    if (statement.$else) {
-      sql += 'ELSE ';
-      sql += this.sqlifyStatement(statement.$else);
-    }
-    return sql;
+  sqlifyIf(statement: If, params?: Parameter[]): string {
+    throw new Error(`Sqlite not support program.`);
   }
 
   public joinBatchSql(...sqls: string[]): string {
-    return sqls.join('\nGO\n');
+    return sqls.join(';\n');
   }
 
   protected sqlifyAnnotation(statement: Annotation): string {
@@ -351,6 +288,7 @@ export class MssqlSqlifier extends Sqlifier {
     sql += `DROP SEQUENCE ${name}`;
     return sql;
   }
+
   protected sqlifyCreateSequence(statement: CreateSequence): string {
     this.assertAst(
       statement.$dbType,
@@ -358,77 +296,40 @@ export class MssqlSqlifier extends Sqlifier {
     );
     const sequenceName = this.sqlifyObjectName(statement.$name);
     let sql = '';
+    sql += `CREATE SEQUENCE `;
     if (statement.$behavior === 'CREATE_IF_NOT_EXISTS') {
-      sql += `IF (OBJECT_ID(${this.sqlifyLiteral(sequenceName)}) IS NULL)\n`;
+      sql += 'IF NOT EXISTS ';
     }
-    //  else if (statement.$behavior === 'CREATE_OR_REPLACE') {
-    //   sql += `IF (OBJECT_ID(${this.sqlifyLiteral(
-    //     sequenceName
-    //   )}) is not null) DROP TABLE ${this.quoted(sequenceName)}\n`;
-    // }
-    sql += `CREATE SEQUENCE ${sequenceName} AS ${this.sqlifyType(
+    sql += `${sequenceName} AS ${this.sqlifyType(
       statement.$dbType
     )} START WITH ${this.sqlifyLiteral(
       statement.$startValue.$value
     )} INCREMENT BY ${this.sqlifyLiteral(statement.$increment.$value)}`;
     return sql;
   }
+
   protected sqlifyProcedureParameter(param: ProcedureParameter): string {
-    let sql = `${this.sqlifyVariantName(param.$name)} ${this.sqlifyType(
-      param.$dbType
-    )}`;
-    if (param.$default) {
-      sql += ' = ' + this.sqlifyLiteral(param.$default.$value);
-    }
-    sql += ' ' + this.sqlifyDirection(param.$direct);
-    return sql;
+    throw new Error(`Sqlite not support procedure.`);
   }
 
   protected sqlifyProcedureParameters(params?: ProcedureParameter[]): string {
-    if (!params || params.length === 0) return '';
-    return `(${params
-      .map((p) => this.sqlifyProcedureParameter(p))
-      .join(', ')})`;
+    throw new Error(`Sqlite not support procedure.`);
   }
 
   protected sqlifyFunctionParameter(param: FunctionParameter): string {
-    let sql = `${this.sqlifyVariantName(param.$name)} ${this.sqlifyType(
-      param.$dbType
-    )}`;
-    if (param.$default) {
-      sql += ' = ' + this.sqlifyLiteral(param.$default.$value);
-    }
-    return sql;
+    throw new Error(`Sqlite not support function.`);
   }
 
   protected sqlifyFunctionParameters(params?: FunctionParameter[]): string {
-    if (!params || params.length === 0) return '';
-    return `${params.map((p) => this.sqlifyFunctionParameter(p)).join(', ')}`;
+    throw new Error(`Sqlite not support function.`);
   }
 
-  protected sqlifyBlock(statement: Block, params?: Set<Parameter>): string {
-    let sql = '';
-    if (statement.$declares) {
-      sql += this.sqlifyDeclare(statement.$declares) + '\n';
-    }
-    sql += `BEGIN\n  ${statement.$body
-      .map((statement) => this.sqlifyStatement(statement, params))
-      .join('\n  ')}\nEND`;
-    return sql;
+  protected sqlifyBlock(statement: Block, params?: Parameter[]): string {
+    throw new Error(`Sqlite not support program.`);
   }
 
   protected sqlifyDeclare(declare: Declare): string {
-    return (
-      'DECLARE ' +
-      declare.$declares
-        .map((dec) =>
-          TableVariant.isTableVariant(dec)
-            ? this.sqlifyTableVariantDeclare(dec)
-            : this.sqlifyVariantDeclare(dec)
-        )
-        .join(', ') +
-      '\n'
-    );
+    throw new Error(`Sqlite not support program.`);
   }
 
   protected sqlifyDropIndex(index: DropIndex): string {
@@ -457,118 +358,30 @@ export class MssqlSqlifier extends Sqlifier {
   }
 
   protected sqlifyDropFunction(statement: DropFunction): string {
-    let sql = '';
-    const name = this.sqlifyObjectName(statement.$name);
-    if (statement.$behavior === 'DROP_IF_EXISTS') {
-      sql += `IF (OBJECT_ID(${this.sqlifyLiteral(name)}) IS NOT NULL) `;
-    }
-    sql += `DROP FUNCTION ${name}`;
-    return sql;
+    throw new Error(`Sqlite not support function.`);
   }
 
   protected sqlifyAlterFunction(statement: AlterFunction): string {
-    // return `ALTER FUNCTION ${this.sqlifyObjectName(statement.$name)}(${
-    //   statement.$params
-    //     ? statement.$params
-    //         .map((param) => this.sqlifyVariantDeclare(param))
-    //         .join(', ')
-    //     : ''
-    // }) `;
-
-    this.assertAst(
-      statement.$body,
-      'In AlterFunction statement, as statement not found.'
-    );
-    this.assertAst(
-      statement.$returns,
-      'In AlterFunction statement, returns type not found.'
-    );
-    return `ALTER FUNCTION ${this.sqlifyObjectName(
-      statement.$name
-    )}(${this.sqlifyFunctionParameters(statement.$params)}) RETURNS ${
-      Raw.isRaw(statement.$returns)
-        ? statement.$returns.$sql
-        : isDbType(statement.$returns)
-        ? this.sqlifyType(statement.$returns)
-        : TableVariant.isTableVariant(statement.$returns)
-        ? this.sqlifyTableVariantDeclare(statement.$returns)
-        : Variant.isVariant(statement.$returns)
-        ? this.sqlifyVariantDeclare(statement.$returns)
-        : this.sqlifyFunctionParameter(statement.$returns)
-    } AS
-BEGIN
-${this.sqlifyStatements(statement.$body)}
-END`;
+    throw new Error(`Sqlite not support function.`);
   }
 
   protected sqlifyAssignment(
     assign: Assignment,
     params?: Set<Parameter<Scalar, string>>
   ): string {
-    return 'SET ' + super.sqlifyAssignment(assign, params);
+    throw new Error(`Sqlite not support function.`);
   }
 
   protected sqlifyCreateFunction(statement: CreateFunction): string {
-    this.assertAst(
-      statement.$body,
-      'In CreateFunction statement, as statement not found.'
-    );
-    this.assertAst(
-      statement.$returns,
-      'In CreateFunction statement, returns type not found.'
-    );
-    const fnName = this.sqlifyObjectName(statement.$name);
-    let sql = '';
-    if (statement.$behavior === 'CREATE_IF_NOT_EXISTS') {
-      sql += `IF (OBJECT_ID(${this.sqlifyLiteral(fnName)}) IS NULL)\n`;
-    }
-    //  else if (statement.$behavior === 'CREATE_OR_REPLACE') {
-    //   sql += `IF (OBJECT_ID(${this.sqlifyLiteral(
-    //     fnName
-    //   )}) is not null) DROP FUNCTION ${this.quoted(fnName)}\n`;
-    // }
-    sql += `CREATE FUNCTION ${fnName}(${this.sqlifyFunctionParameters(
-      statement.$params
-    )}) RETURNS ${
-      Raw.isRaw(statement.$returns)
-        ? statement.$returns.$sql
-        : isDbType(statement.$returns)
-        ? this.sqlifyType(statement.$returns)
-        : TableVariant.isTableVariant(statement.$returns)
-        ? this.sqlifyTableVariantDeclare(statement.$returns)
-        : Variant.isVariant(statement.$returns)
-        ? this.sqlifyVariantDeclare(statement.$returns)
-        : this.sqlifyFunctionParameter(statement.$returns)
-    } AS
-BEGIN
-${this.sqlifyStatements(statement.$body)}
-END`;
-    return sql;
+    throw new Error(`Sqlite not support function.`);
   }
 
   protected sqlifyDropProcedure(statement: DropProcedure): string {
-    let sql = '';
-    const name = this.sqlifyObjectName(statement.$name);
-    if (statement.$behavior === 'DROP_IF_EXISTS') {
-      sql += `IF (OBJECT_ID(${this.sqlifyLiteral(name)}) IS NOT NULL) `;
-    }
-    sql += `DROP PROCEDURE ${name}`;
-    return sql;
+    throw new Error(`Sqlite not support procedure.`);
   }
 
   protected sqlifyAlterProcedure(statement: AlterProcedure): string {
-    this.assertAst(
-      statement.$body,
-      'AlterProcedure body statements not found, Pls use .as(...) assign it.'
-    );
-    return `ALTER PROCEDURE ${this.sqlifyObjectName(
-      statement.$name
-    )} ${this.sqlifyProcedureParameters(statement.$params)}
-AS
-BEGIN
-${this.sqlifyStatements(statement.$body)}
-END
-`;
+    throw new Error(`Sqlite not support procedure.`);
   }
 
   protected sqlifyCreateView(statement: CreateView<any, string>): string {
@@ -591,28 +404,7 @@ END
   }
 
   protected sqlifyCreateProcedure(statement: CreateProcedure): string {
-    this.assertAst(
-      statement.$body,
-      'CreateProcedure body statements not found, Pls use .as(...) assign it.'
-    );
-    const procName = this.sqlifyObjectName(statement.$name);
-    let sql = '';
-    if (statement.$behavior === 'CREATE_IF_NOT_EXISTS') {
-      sql += `IF (OBJECT_ID(${this.sqlifyLiteral(procName)}) IS NULL)\n`;
-    }
-    //  else if (statement.$behavior === 'CREATE_OR_REPLACE') {
-    //   sql += `IF (OBJECT_ID(${this.sqlifyLiteral(
-    //     procName
-    //   )}) is not null) DROP PROCEDURE ${this.quoted(procName)}\n`;
-    // }
-    sql += `CREATE PROCEDURE ${procName} ${this.sqlifyProcedureParameters(
-      statement.$params
-    )}
-AS
-BEGIN
-  ${this.sqlifyStatements(statement.$body)}
-END`;
-    return sql;
+    throw new Error(`Sqlite not support procedure.`);
   }
 
   protected sqlifyAlterTable(statement: AlterTable<string>): string {
@@ -751,24 +543,26 @@ END`;
     return sql;
   }
 
-  protected sqlifyInsert(insert: Insert, params?: Set<Parameter>): string {
-    const sql = super.sqlifyInsert(insert, params);
-    if (!insert.$identityInsert) return sql;
-    return `SET IDENTITY_INSERT ${this.sqlifyObjectName(insert.$table.$name)} ON
+  protected sqlifyInsert(insert: Insert): SqlCommand {
+    const cmd = super.sqlifyInsert(insert);
+    if (!insert.$identityInsert) {
+      return cmd;
+    }
+
+    return {
+      sql: `SET IDENTITY_INSERT ${this.sqlifyObjectName(insert.$table.$name)} ON
 ${sql}
 SET IDENTITY_INSERT ${this.sqlifyObjectName(insert.$table.$name)} OFF
-`;
+`
+    };
   }
 
   protected sqlifyTableVariantDeclare(declare: TableVariant<any>): string {
-    this.assertAst(declare.$name, 'Table Variant declare name not found.');
-    this.assertAst(declare.$body, 'Table Variant declare members not found.');
-    let sql = `${this.sqlifyVariantName(declare.$name)} TABLE(`;
-    sql += declare.$body
-      .map((member) => this.sqlifyTableMember(member))
-      .join(',\n  ');
-    sql += ')';
-    return sql;
+    throw new Error(`Sqlite not support table variant.`);
+  }
+
+  sqlifyVariant(variant: Variant<any, string>): string {
+    throw new Error(`Sqlite not support variant.`);
   }
 
   sqlifyType(type: DbType | Raw): string {
@@ -784,7 +578,7 @@ SET IDENTITY_INSERT ${this.sqlifyObjectName(insert.$table.$name)} OFF
 
   protected sqlifyOffsetLimit(
     select: Select<any>,
-    params?: Set<Parameter>
+    params?: Parameter[]
   ): string {
     let sql = '';
     if (select.$offset === undefined && select.$limit === undefined) return sql;

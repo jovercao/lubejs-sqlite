@@ -1,4 +1,4 @@
-import { MssqlSqlifier } from './sqlifier';
+import { SqliteSqlifier } from './sqlifier';
 import {
   ascii,
   avg,
@@ -73,7 +73,7 @@ import {
 } from 'lubejs/core';
 
 export class MssqlVirtualTranslator implements VirtualTranslator {
-  constructor(private readonly sqlifier: MssqlSqlifier) {}
+  constructor(private readonly sqlifier: SqliteSqlifier) {}
 
   currentDatabase(): Expression<string> {
     return db_name();

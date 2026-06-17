@@ -20,7 +20,7 @@ import {
 } from 'lubejs';
 import { database_principal_id } from '../core/build-in';
 import { fullType } from './util';
-import { MssqlConnection } from '../core/connection';
+import { SqliteConnection } from '../core/connection';
 
 const { case: $case, select, table, and, convert } = SQL;
 
@@ -32,7 +32,7 @@ type DatabaseObject = {
 };
 
 export class MssqlSchemaLoader extends SchemaLoader {
-  constructor(connection: MssqlConnection) {
+  constructor(connection: SqliteConnection) {
     super(connection);
   }
 

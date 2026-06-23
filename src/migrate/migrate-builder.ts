@@ -10,6 +10,9 @@ import {
   DbProvider,
   Expression,
   ExecutableStatement,
+  AlterTableBuilder,
+  ColumnDeclareForAlter,
+  ColumnChangeset,
 } from 'lubejs';
 import { sp_rename } from '../core/build-in';
 import { formatSql } from '../core/util';
@@ -125,6 +128,46 @@ export class MssqlMigrateBuilder extends MigrateBuilder {
       SQL.alterTable(table).drop(({ column: c }) => c(column)),
       this.renameColumn(table, tempColumn, column),
     ];
+  }
+
+  /**
+   * 统一列属性变更入口。sqlite 为 mssql 镜像实现占位（sqlite 尚未完整实现），
+   * 仅对类型/可空变化发出 ALTER COLUMN，其余属性变更发警告。
+   */
+  alterColumn(
+    table: XObjectName,
+    buildColumn: (
+      column: (name: string, type: DbType) => ColumnDeclareForAlter
+    ) => ColumnDeclareForAlter,
+    changes: ColumnChangeset
+  ): ExecutableStatement | ExecutableStatement[] {
+    const col = buildColumn(AlterTableBuilder.alter.column);
+    const name = col.$name;
+    const stmts: ExecutableStatement[] = [];
+    if (changes.type || changes.isNullable) {
+      const type = this.sqlifier.sqlifyType(col.$dbType);
+      const nullability = col.$nullable ? 'NULL' : 'NOT NULL';
+      stmts.push(
+        SQL.raw(
+          `ALTER TABLE ${this.sqlifier.sqlifyObjectName(
+            table
+          )} ALTER COLUMN ${this.sqlifier.quoted(name)} ${type} ${nullability}`
+        )
+      );
+    }
+    if (
+      changes.comment ||
+      changes.defaultValue ||
+      changes.isIdentity ||
+      changes.isCalculate
+    ) {
+      stmts.push(
+        SQL.annotation(
+          '警告: sqlite 列属性变更支持有限，请手动处理。'
+        )
+      );
+    }
+    return stmts;
   }
 
   // existsTable(name: CompatiableObjectName<string>): Expression<Scalar> {

@@ -54,13 +54,15 @@ export class SqliteSchemaLoader extends SchemaLoader {
     name?: string
   ): Promise<DatabaseObject[]> {
     // sqlite_master: type='table' 且排除 sqlite_ 前缀表、_cf_ 前缀表、迁移表。
-    let sql = `SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name <> '${LUBE_MIGRATE_TABLE_NAME}'`;
+    const params: any[] = [LUBE_MIGRATE_TABLE_NAME];
+    let sql = `SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name <> ?`;
     if (name) {
       // sqlite 无 schema 概念,name 直接匹配表名
-      sql += ` AND name = '${name.replace(/'/g, "''")}'`;
+      sql += ` AND name = ?`;
+      params.push(name);
     }
     sql += ' ORDER BY name';
-    const { rows } = await this.connection.query(sql);
+    const { rows } = await this.connection.query(sql, params);
     return (rows as any[]).map((r) => ({
       name: r.name,
       // sqlite 无 schema,返回 undefined 对齐 mysql/pgsql(实体 generateSchema 不含 schema)
@@ -82,6 +84,9 @@ export class SqliteSchemaLoader extends SchemaLoader {
         undefined,
         table.name!
       );
+      // 实体 generateSchema 产出的表不含 schema 字段(库名由顶层 DatabaseSchema 承载),
+      // 删除以与 source 对齐,避免 schema 比对产生虚假差异(对齐 pgsql/mysql)。
+      delete (table as any).schema;
     }
     return tables as TableSchema[];
   }
@@ -402,8 +407,8 @@ export class SqliteSchemaLoader extends SchemaLoader {
   // -------------------- schema / database --------------------
 
   async getSchemaNames(_database: string): Promise<string[]> {
-    // sqlite 无真正的 schema 概念,返回 [] 对齐 mysql/pgsql(实体 generateSchema 产 schemas:[])。
-    return [];
+    // sqlite 无真正的 schema 概念,返回 ['main'] 对齐 spec 要求。
+    return ['main'];
   }
 
   async getDatabaseNames(): Promise<string[]> {

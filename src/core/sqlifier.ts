@@ -185,9 +185,30 @@ export class SqliteSqlifier extends Sqlifier {
     const tableName = this.sqlifyObjectName(statement.$name);
     const ifNotExists =
       statement.$behavior === 'CREATE_IF_NOT_EXISTS' ? 'IF NOT EXISTS ' : '';
+
+    // 找出所有 identity 列名，用于避免重复 PRIMARY KEY
+    const identityColNames = new Set<string>();
+    for (const member of statement.$body) {
+      if (ColumnDeclareForAdd.isColumnDeclareForAdd(member) && member.$identity) {
+        identityColNames.add(member.$name);
+      }
+    }
+
     let sql = `CREATE TABLE ${ifNotExists}${tableName} (`;
     sql += statement.$body
+      .filter((member: any) => {
+        // 如果是 PrimaryKey 且其列全部在 identityColNames 中，跳过（避免重复 PRIMARY KEY）
+        if (PrimaryKey.isPrimaryKey(member)) {
+          this.assertAst(member.$columns, 'Primary key columns not found.');
+          const allColsAreIdentity = member.$columns.every(
+            (col: any) => identityColNames.has(col.name)
+          );
+          return !allColsAreIdentity;
+        }
+        return true;
+      })
       .map((member: any) => this.sqlifyTableMember(member))
+      .filter((sql: string) => sql.length > 0) // 过滤掉空字符串
       .join(',\n  ');
     sql += ')';
     return { sql };

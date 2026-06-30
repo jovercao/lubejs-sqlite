@@ -77,7 +77,7 @@ export class SqliteMigrateBuilder extends MigrateBuilder {
       // 调整种子: UPDATE sqlite_sequence
       const seed = col.$identitySeed?.startValue ?? 1;
       // 去掉表名两端的引号
-      const rawTableName = t.replace(/^["`\[]|["`\]]$/g, '');
+      const rawTableName = t.replace(/^["`[]|["`\]]$/g, '');
       stmts.push(SQL.raw(
         `UPDATE sqlite_sequence SET seq = ${seed} WHERE name = ${this.sqlifier.sqlifyLiteral(rawTableName)}`
       ));

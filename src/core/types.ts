@@ -37,8 +37,6 @@ export function sqlifyDbType(type: DbType | Raw): string {
       return 'REAL';
     case 'DECIMAL':
       return `NUMERIC(${type.precision}, ${type.scale})`;
-    case 'LIST':
-      return 'TEXT'; // sqlite 无数组,JSON 文本存
     default:
       throw new Error(`Unsupport data type ${type['type']}`);
   }

@@ -17,7 +17,9 @@
     "rootDir": "src",
     "outDir": "dist",
     "types": [
-      "node"
+      "node",
+      "mocha",
+      "chai"
     ],
     "paths": {
       "lubejs": [
@@ -35,7 +37,6 @@
   ],
   "exclude": [
     "node_modules",
-    "../lubejs/**/*",
-    "src/__tests__"
+    "../lubejs/**/*"
   ]
 }

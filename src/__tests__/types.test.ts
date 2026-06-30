@@ -1,83 +1,34 @@
 import { expect } from 'chai';
-import * as types from '../core/types';
+import { DbType, Decimal, Uuid } from 'lubejs/core';
+import { sqlifyDbType, parseRawDbType, sqlifyLiteral } from '../core/types';
 
-describe('types.ts', () => {
-  describe('DbType', () => {
-    it('should have all required properties', () => {
-      const dbType: types.DbType = {
-        type: 'text',
-        length: null,
-        unsigned: null,
-        precision: null,
-        scale: null,
-        nullable: true,
-        comment: null,
-        default: null,
-        identity: null,
-        rowflag: null,
-        extra: null
-      };
-      expect(dbType).to.be.an('object');
-      expect(dbType.type).to.equal('text');
-      expect(dbType.nullable).to.be.true;
-    });
+describe('sqlite types', () => {
+  it('sqlifyDbType 正向映射', () => {
+    expect(sqlifyDbType(DbType.int32())).to.eq('INTEGER');
+    expect(sqlifyDbType(DbType.int64())).to.eq('INTEGER');
+    expect(sqlifyDbType(DbType.boolean)).to.eq('INTEGER');
+    expect(sqlifyDbType(DbType.string(255))).to.eq('VARCHAR(255)');
+    expect(sqlifyDbType(DbType.string(DbType.MAX))).to.eq('TEXT');
+    expect(sqlifyDbType(DbType.float64)).to.eq('REAL');
+    expect(sqlifyDbType(DbType.binary(DbType.MAX))).to.eq('BLOB');
+    expect(sqlifyDbType(DbType.date)).to.eq('TEXT');
+    expect(sqlifyDbType(DbType.decimal(10, 2))).to.eq('NUMERIC(10, 2)');
   });
 
-  describe('sqlifyLiteral', () => {
-    it('should stringify null', () => {
-      expect(types.sqlifyLiteral(null)).to.equal('NULL');
-    });
-
-    it('should stringify undefined', () => {
-      expect(types.sqlifyLiteral(undefined)).to.equal('NULL');
-    });
-
-    it('should stringify numbers', () => {
-      expect(types.sqlifyLiteral(123)).to.equal('123');
-      expect(types.sqlifyLiteral(-45.67)).to.equal('-45.67');
-    });
-
-    it('should stringify booleans', () => {
-      expect(types.sqlifyLiteral(true)).to.equal('1');
-      expect(types.sqlifyLiteral(false)).to.equal('0');
-    });
-
-    it('should stringify strings', () => {
-      expect(types.sqlifyLiteral('test')).to.equal("'test'");
-      expect(types.sqlifyLiteral("O'Neil")).to.equal("'O''Neil'");
-    });
-
-    it('should stringify dates', () => {
-      const date = new Date('2023-01-01T12:34:56.789Z');
-      // Format to UTC for consistent testing
-      const utcDate = new Date(Date.UTC(
-        date.getUTCFullYear(),
-        date.getUTCMonth(),
-        date.getUTCDate(),
-        date.getUTCHours(),
-        date.getUTCMinutes(),
-        date.getUTCSeconds(),
-        date.getUTCMilliseconds()
-      ));
-      expect(types.sqlifyLiteral(utcDate)).to.equal("'2023-01-01 12:34:56.789'");
-    });
+  it('parseRawDbType 反向映射 round-trip', () => {
+    expect(parseRawDbType('INTEGER').type).to.eq('INT32');
+    expect(parseRawDbType('VARCHAR(255)').type).to.eq('STRING');
+    expect(parseRawDbType('TEXT').type).to.eq('STRING');
+    expect(parseRawDbType('BLOB').type).to.eq('BINARY');
+    expect(parseRawDbType('REAL').type).to.eq('FLOAT64');
+    expect(parseRawDbType('NUMERIC(10, 2)').type).to.eq('DECIMAL');
+    expect(parseRawDbType('DATETIME').type).to.eq('DATETIME');
   });
 
-  describe('parseRawDbType', () => {
-    it('should parse basic types', () => {
-      expect(types.parseRawDbType('TEXT')).to.deep.equal({ type: 'text' });
-      expect(types.parseRawDbType('INTEGER')).to.deep.equal({ type: 'integer' });
-      expect(types.parseRawDbType('BLOB')).to.deep.equal({ type: 'blob' });
-    });
-
-    it('should parse types with length', () => {
-      expect(types.parseRawDbType('VARCHAR(255)')).to.deep.equal({ type: 'varchar', length: 255 });
-      expect(types.parseRawDbType('CHAR(10)')).to.deep.equal({ type: 'char', length: 10 });
-    });
-
-    it('should parse decimal types', () => {
-      expect(types.parseRawDbType('DECIMAL(10,2)')).to.deep.equal({ type: 'decimal', precision: 10, scale: 2 });
-      expect(types.parseRawDbType('NUMERIC(5,0)')).to.deep.equal({ type: 'numeric', precision: 5, scale: 0 });
-    });
+  it('sqlifyLiteral 字面量', () => {
+    expect(sqlifyLiteral(true, DbType.boolean)).to.eq('1');
+    expect(sqlifyLiteral(false, DbType.boolean)).to.eq('0');
+    expect(sqlifyLiteral('a\'b', DbType.string(10))).to.eq('\'a\'\'b\'');
+    expect(sqlifyLiteral(null, DbType.int32())).to.eq('NULL');
   });
 });

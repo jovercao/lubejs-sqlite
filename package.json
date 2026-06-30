@@ -3,8 +3,13 @@
   "version": "3.0.0-preview08",
   "description": "The lubejs driver for sqlite.",
   "main": "index.js",
-  "engines": { "node": ">=12.0" },
-  "files": [ "**/*.js", "**/*.ts" ],
+  "engines": {
+    "node": ">=12.0"
+  },
+  "files": [
+    "**/*.js",
+    "**/*.ts"
+  ],
   "scripts": {
     "build": "pnpm run clean && pnpm run lint && tsc && pnpm run pack",
     "clean": "node scripts/build.js clean dist",
@@ -16,17 +21,20 @@
     "sqlite3": "^5.1.0"
   },
   "devDependencies": {
-    "@types/mocha": "^10.0.0",
+    "@types/chai": "^5.2.3",
+    "@types/mocha": "^10.0.10",
     "@types/node": "^14.17.9",
     "@types/sqlite3": "^3.1.8",
     "@typescript-eslint/eslint-plugin": "^4.29.1",
     "@typescript-eslint/parser": "^4.4.1",
-    "chai": "^4.3.0",
+    "chai": "^4.5.0",
     "eslint": "^7.32.0",
-    "mocha": "^10.0.0",
-    "ts-node": "^10.9.0",
+    "mocha": "^10.8.2",
+    "ts-node": "^10.9.2",
     "tslib": "^2.3.1",
     "typescript": "^6.0.3"
   },
-  "publishConfig": { "registry": "https://registry.npmjs.org/" }
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/"
+  }
 }

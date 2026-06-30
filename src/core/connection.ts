@@ -56,7 +56,9 @@ export class SqliteConnection extends Connection {
     const filename = database === ':memory:'
       ? 'file::memory:?cache=shared'
       : database;
-    this._db = new Database(filename);
+    this._db = await new Promise<Database>((resolve, reject) => {
+      const db = new Database(filename, (err) => err ? reject(err) : resolve(db));
+    });
     // PRAGMA 收敛
     await this._execPragma('journal_mode = WAL');
     await this._execPragma('foreign_keys = ON');
@@ -94,30 +96,50 @@ export class SqliteConnection extends Connection {
   ): Promise<QueryResult<any, any, any>> {
     const db = this._db!;
     const values = params?.map(prepareParameter);
-    void batch;
-    if (values && values.length > 0) {
-      // 带参:db.all 取行
-      const rows: any[] = await new Promise((resolve, reject) => {
-        db.all(sql, values, (err, rows) => err ? reject(err) : resolve(rows));
+
+    // 1. batch 模式且无参: db.exec 多语句执行
+    if (batch && (!values || values.length === 0)) {
+      await new Promise<void>((resolve, reject) => {
+        db.exec(sql, (err) => err ? reject(err) : resolve());
       });
-      const result: QueryResult<any, any, any> = {
-        rows: rows ?? [],
+      return {
+        rows: [],
         rowsAffected: 0,
+        // sqlite 无原生 OUT 参数,OUT 参数模拟通过 SELECT 结果集实现(延后)
         output: {},
       };
-      if (rows && rows.length > 0) result.rowsets = [rows];
-      return result;
     }
-    // 无参:db.all 同时支持多语句(简单协议)
-    const res = await new Promise<any>((resolve, reject) => {
-      db.all(sql, [], (err, rows) => err ? reject(err) : resolve({ rows }));
+
+    // 2. 检测写操作(INSERT/UPDATE/DELETE/CREATE/ALTER/DROP)
+    const isWriteOp = /^\s*(INSERT|UPDATE|DELETE|CREATE|ALTER|DROP)\s/i.test(sql);
+
+    if (isWriteOp) {
+      // 写操作: db.run 取 changes/lastID
+      const runResult = await new Promise<{ changes: number; lastID: number }>((resolve, reject) => {
+        db.run(sql, values || [], function(err) {
+          if (err) { reject(err); return; }
+          resolve({ changes: this.changes, lastID: this.lastID });
+        });
+      });
+      return {
+        rows: [],
+        rowsAffected: runResult.changes,
+        // sqlite 无原生 OUT 参数,OUT 参数模拟通过 SELECT 结果集实现(延后)
+        output: {},
+      };
+    }
+
+    // 3. 读操作/其他: db.all 取行
+    const rows: any[] = await new Promise((resolve, reject) => {
+      db.all(sql, values || [], (err, rows) => err ? reject(err) : resolve(rows));
     });
     const result: QueryResult<any, any, any> = {
-      rows: res.rows ?? [],
+      rows: rows ?? [],
       rowsAffected: 0,
+      // sqlite 无原生 OUT 参数,OUT 参数模拟通过 SELECT 结果集实现(延后)
       output: {},
     };
-    if (res.rows && res.rows.length > 0) result.rowsets = [res.rows];
+    if (rows && rows.length > 0) result.rowsets = [rows];
     return result;
   }
 

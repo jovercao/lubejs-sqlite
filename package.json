@@ -3,42 +3,30 @@
   "version": "3.0.0-preview08",
   "description": "The lubejs driver for sqlite.",
   "main": "index.js",
-  "engines": {
-    "node": ">=12.0"
-  },
-  "files": [
-    "**/*.js",
-    "**/*.ts"
-  ],
+  "engines": { "node": ">=12.0" },
+  "files": [ "**/*.js", "**/*.ts" ],
   "scripts": {
     "build": "pnpm run clean && pnpm run lint && tsc && pnpm run pack",
-    "clean": "pwsh -c if (test-path dist) { rm -r -force dist }",
-    "pack": "pwsh -c cp README.md dist/; cp README-zh_CN.md dist/; cp package.json dist/; cd dist; pnpm pack;",
+    "clean": "node scripts/build.js clean dist",
+    "pack": "node scripts/build.js pack",
     "lint": "eslint --fix ./src --ext .ts"
   },
-  "keywords": [
-    "sqlite",
-    "lubejs",
-    "lube",
-    "js2sql",
-    "sql"
-  ],
-  "author": "jover",
-  "license": "Apache-2.0",
   "dependencies": {
-    "sqlite3": "^5.0.4"
+    "lubejs": "file:/mnt/d/workspace/@jover/lubejs/lubejs/dist/lubejs-3.0.0-preview08.tgz",
+    "sqlite3": "^5.1.0"
   },
   "devDependencies": {
-    "@types/mssql": "^6.0.8",
+    "@types/mocha": "^10.0.0",
     "@types/node": "^14.17.9",
     "@types/sqlite3": "^3.1.8",
     "@typescript-eslint/eslint-plugin": "^4.29.1",
     "@typescript-eslint/parser": "^4.4.1",
+    "chai": "^4.3.0",
     "eslint": "^7.32.0",
+    "mocha": "^10.0.0",
+    "ts-node": "^10.9.0",
     "tslib": "^2.3.1",
-    "typescript": "^4.3.5"
+    "typescript": "^6.0.3"
   },
-  "publishConfig": {
-    "registry": "https://registry.npmjs.org/"
-  }
+  "publishConfig": { "registry": "https://registry.npmjs.org/" }
 }

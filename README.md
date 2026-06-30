@@ -1,4 +1,4 @@
-# LUBEJS-MSSQL
+# LUBEJS-SQLITE
 
-> This is a Microsoft Sql Server driver for lubejs
+> This is a Sqlite driver for lubejs
 > [lubjes document](https://github.com/jovercao/lubejs)

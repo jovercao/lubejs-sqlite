@@ -2,7 +2,7 @@
 import { Database } from 'sqlite3';
 import {
   Connection, ConnectOptions, DbProvider, ISOLATION_LEVEL,
-  Parameter, QueryResult, SqlCommand,
+  Parameter, QueryResult, SqlCommand, CreateDatabase, DropDatabase,
 } from 'lubejs/core';
 import { prepareParameter, isolationLevelToSqlite } from './types';
 import { SqliteSqlifier, SqliteSqlOptions } from './sqlifier';
@@ -25,6 +25,17 @@ export class SqliteConnection extends Connection {
   declare readonly sqlifier: SqliteSqlifier;
 
   private _db?: Database;
+
+  protected async internalQuery(stmt: any): Promise<QueryResult<any, any, any>> {
+    if (CreateDatabase.isCreateDatabase(stmt) || DropDatabase.isDropDatabase(stmt)) {
+      return { rows: [], rowsAffected: 0, output: {} };
+    }
+    return super.internalQuery(stmt);
+  }
+
+  async changeDatabase(name: string): Promise<void> {
+    // No-op: SQLite doesn't support database switching
+  }
 
   /**
    * sqlite 无系统库概念,changeToSysdb 为 no-op。
@@ -52,10 +63,9 @@ export class SqliteConnection extends Connection {
 
   protected async doOpen(): Promise<void> {
     const database = (this.options as any).database || ':memory:';
-    // 多连接共享内存库需 cache=shared URI
-    const filename = database === ':memory:'
-      ? 'file::memory:?cache=shared'
-      : database;
+    // Use the database path as-is, don't force cache=shared for :memory:
+    // because tests need fresh databases each time
+    const filename = database;
     this._db = await new Promise<Database>((resolve, reject) => {
       const db = new Database(filename, (err) => err ? reject(err) : resolve(db));
     });

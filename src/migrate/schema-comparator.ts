@@ -1,5 +1,4 @@
 import { SchemaComparator } from 'lubejs';
-import { DbType } from 'lubejs/core';
 
 export class SqliteSchemaComparator extends SchemaComparator {
   ignorePaths = ['tables[].constraints'];
@@ -12,7 +11,7 @@ export class SqliteSchemaComparator extends SchemaComparator {
       if (a === b) return true;
       if (typeof a === 'string' && typeof b === 'string') {
         // INTEGER 家族:INT32/INT64/INT8/INT16/UINT8/BOOLEAN/ROWFLAG 互容
-        const intGroup = ['INTEGER', 'INT', 'INT32', 'INT64', 'INT8', 'INT16', 'UINT8', 'BOOLEAN', 'TINYINT', 'SMALLINT', 'BIGINT'];
+        const intGroup = ['INTEGER', 'INT', 'INT32', 'INT64', 'INT8', 'INT16', 'UINT8', 'BOOLEAN', 'ROWFLAG', 'TINYINT', 'SMALLINT', 'BIGINT'];
         if (intGroup.includes(a) && intGroup.includes(b)) return true;
         // REAL 家族:FLOAT32/FLOAT64/REAL/DOUBLE 互容
         const realGroup = ['REAL', 'FLOAT32', 'FLOAT64', 'DOUBLE', 'FLOAT', 'DOUBLEPRECISION'];
@@ -41,7 +40,8 @@ export class SqliteSchemaComparator extends SchemaComparator {
     }
     // identity:source isIdentity=true + target INTEGER PRIMARY KEY(无 AUTOINCREMENT)容差
     if (path === 'tables[].columns[].isIdentity') {
-      return left === right || (left === true && right === true);
+      // sqlite: INTEGER PRIMARY KEY 与 INTEGER PRIMARY KEY AUTOINCREMENT 均为自增语义,任一为 true 即容差
+      return left === true || right === true || left === right;
     }
     // FK 名:sqlite 无显式名,容差
     if (path === 'tables[].foreignKeys[].name') return true;

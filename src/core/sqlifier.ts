@@ -246,6 +246,16 @@ export class SqliteSqlifier extends Sqlifier {
     }
 
     if (ColumnDeclareForAdd.isColumnDeclareForAdd(member)) {
+      // 验证:sqlite AUTOINCREMENT 仅允许 INTEGER 类型
+      if (member.$identity && !Raw.isRaw(member.$dbType)) {
+        const integerTypes = ['INT8', 'INT16', 'INT32', 'INT64', 'BOOLEAN', 'ROWFLAG'];
+        if (!integerTypes.includes(member.$dbType.type)) {
+          throw new Error(
+            `sqlite AUTOINCREMENT requires INTEGER type, got: ${member.$dbType.type}`
+          );
+        }
+      }
+
       let sql = `${this.quoted(member.$name)} ${this.sqlifyType(
         member.$dbType
       )}`;
@@ -537,10 +547,15 @@ export class SqliteSqlifier extends Sqlifier {
     if (statement.$unique) {
       sql += 'UNIQUE ';
     }
+    if ((statement as any).$behavior === 'CREATE_IF_NOT_EXISTS') {
+      sql += 'INDEX IF NOT EXISTS ';
+    } else {
+      sql += 'INDEX ';
+    }
     this.assertAst(statement.$name, `Index name not found.`);
     this.assertAst(statement.$table, `Index on table not found.`);
     this.assertAst(statement.$columns, `Index columns not found.`);
-    sql += `INDEX ${this.sqlifyObjectName(
+    sql += `${this.sqlifyObjectName(
       statement.$name
     )} ON ${this.sqlifyObjectName(statement.$table)}(${statement.$columns
       .map((col: any) => `${this.quoted(col.name)} ${col.sort || ''}`.trim())

@@ -60,4 +60,49 @@ describe('sqlite sqlifier', () => {
     expect(() => (sf as any).sqlifyCreateDatabase({ $name: 'mydb' })).to.throw('Sqlite does not support CREATE DATABASE');
     expect(() => (sf as any).sqlifyCreateSchema({ $name: 'myschema' })).to.throw('Sqlite does not support schemas');
   });
+
+  // ---- CREATE TABLE ----
+  describe('createTable', () => {
+    it('CREATE TABLE IF NOT EXISTS', () => {
+      const ast = SQL.createTable.ifNotExists('t').as(({ column }) => [
+        column('id', DbType.int32()).notNull(),
+      ]);
+      const cmd = sqlify(ast);
+      expect(cmd).to.include('CREATE TABLE IF NOT EXISTS "t"');
+    });
+
+    it('identity 列 → INTEGER PRIMARY KEY AUTOINCREMENT', () => {
+      const ast = SQL.createTable('t').as(({ column }) => [
+        column('id', DbType.int32()).identity(),
+      ]);
+      const cmd = sqlify(ast);
+      expect(cmd).to.include('INTEGER');
+      expect(cmd).to.include('PRIMARY KEY');
+      expect(cmd).to.include('AUTOINCREMENT');
+    });
+
+    it('identity 非 INTEGER 类型抛错', () => {
+      expect(() => {
+        const ast = SQL.createTable('t').as(({ column }) => [
+          column('id', DbType.string(255)).identity(),
+        ]);
+        sqlify(ast);
+      }).to.throw('sqlite AUTOINCREMENT requires INTEGER type, got: STRING');
+    });
+  });
+
+  // ---- CREATE INDEX ----
+  describe('createIndex', () => {
+    it('常规 CREATE INDEX', () => {
+      const ast = SQL.createIndex('idx').on('t', [{ name: 'col', sort: 'ASC' }]);
+      const cmd = sqlify(ast);
+      expect(cmd).to.eq('CREATE INDEX "idx" ON "t"("col" ASC)');
+    });
+
+    it('UNIQUE INDEX', () => {
+      const ast = SQL.createIndex('idx').unique().on('t', [{ name: 'col', sort: 'ASC' }]);
+      const cmd = sqlify(ast);
+      expect(cmd).to.eq('CREATE UNIQUE INDEX "idx" ON "t"("col" ASC)');
+    });
+  });
 });

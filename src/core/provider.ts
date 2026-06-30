@@ -1,14 +1,14 @@
 // src/core/provider.ts
 import { Connection, DbProvider } from 'lubejs/core';
 import { SchemaComparator } from 'lubejs/migrate/schema-comparator';
+import { SqliteConnection, SqliteConnectOptions } from './connection';
+import { SqliteSqlOptions, SqliteSqlifier } from './sqlifier';
 
 export const DIALECT = 'sqlite';
 
 export class SqliteDbProvider implements DbProvider {
-  readonly sqlifier: any;
-  readonly dialect: string = DIALECT;
-  constructor(sqlOptions?: any) {
-    this.sqlifier = {} as any;
+  constructor(sqlOptions?: SqliteSqlOptions) {
+    this.sqlifier = new SqliteSqlifier(sqlOptions);
   }
   getSchemaComparator(): SchemaComparator {
     throw new Error('This is a orm use kind, Pls import the full node module `lubejs-sqlite`.');
@@ -16,10 +16,12 @@ export class SqliteDbProvider implements DbProvider {
   getMigrateBuilder(): any {
     throw new Error('This is a orm use kind, Pls import the full node module `lubejs-sqlite`.');
   }
-  getConnection(_options: any): Connection {
-    throw new Error('not implemented yet');
+  readonly sqlifier: SqliteSqlifier;
+  getConnection(options: SqliteConnectOptions): Connection {
+    return new SqliteConnection(this, options);
   }
-  getSchemaLoader(_connection: any): any {
+  getSchemaLoader(_connection: SqliteConnection): any {
     throw new Error('This is a orm use kind, Pls import the full node module `lubejs-sqlite`.');
   }
+  readonly dialect: string = DIALECT;
 }

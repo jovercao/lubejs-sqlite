@@ -25,7 +25,7 @@ import {
  * sqlite 方言限制(与 spec §8 偏离 A):
  * - identity add: 抛错(需建表时声明 AUTOINCREMENT)
  * - identity reseed: UPDATE sqlite_sequence SET seq = N WHERE name = 'table'
- * - identity drop: 降级为警告 + 跳过(需表重建,代价过高)
+ * - identity drop: 抛错(对齐 add;sqlite 删 AUTOINCREMENT 需表重建,不支持自动)
  * - 列类型/nullability/default 变更: 警告+跳过,不中断 migrate 流程(不自动 12 步)
  */
 export class SqliteMigrateBuilder extends MigrateBuilder {
@@ -50,8 +50,10 @@ export class SqliteMigrateBuilder extends MigrateBuilder {
   /**
    * 修改列属性(统一入口)。接收 buildColumn 工厂构造的完整目标列声明,
    * 按 sqlite 限制处理:
-   * - identity 四态: add 抛错/reseed UPDATE sqlite_sequence/drop 警告跳过
-   * - 类型/nullability/default 变更: 警告+跳过(对齐 identity drop,不中断 migrate 流程)
+   * - identity add: 抛错(sqlite 不支持后加 AUTOINCREMENT,必须建表期声明)
+   * - identity drop: 抛错(对齐 add;sqlite 删 AUTOINCREMENT 需表重建,不支持自动)
+   * - identity reseed: UPDATE sqlite_sequence
+   * - 类型/nullability/default 变更: 警告+跳过(不中断 migrate 流程,不自动 12 步)
    * - comment: sqlite 不支持原生 COMMENT,无操作
    */
   alterColumn(
@@ -83,17 +85,19 @@ export class SqliteMigrateBuilder extends MigrateBuilder {
       ));
       return stmts;
     } else if (col.$identityAction === 'drop') {
-      // sqlite 删 AUTOINCREMENT 需表重建,代价高收益低,降级为警告 + 跳过
-      console.warn(
-        `[lubejs-sqlite] ALTER TABLE DROP IDENTITY 跳过: sqlite 删 AUTOINCREMENT 需表重建,已忽略 (table: ${t}).`
+      // sqlite 删 AUTOINCREMENT 需表重建(AUTOINCREMENT 必须建表期声明),不支持自动,
+      // 对齐 add 抛错语义,不静默跳过。
+      throw new Error(
+        `ALTER TABLE DROP IDENTITY not supported in sqlite (table: ${t}). ` +
+        `sqlite AUTOINCREMENT 必须在建表期声明,删除需重建表,请手动处理。`
       );
-      return stmts;
     }
     // undefined: 不发 identity 语句(保持原 identity 状态)
 
     // 列属性变更: 类型/nullability/default 需表重建,sqlite 不自动执行 12 步
     // (migrate-builder 不持有 connection 无法读现有 schema),降级为警告 + 跳过,
-    // 不中断 migrate 流程(对齐 identity drop 策略)。后续若需自动化,扩展 migrate-builder 持 connection。
+    // 不中断 migrate 流程。与 identity add/drop 抛错不同:类型变更频率低、可手动重建,
+    // 故采警告策略;identity add/drop 因 sqlite 完全无法在线表达,必须抛错。
     if (this._needsTableRebuild(col)) {
       console.warn(
         `[lubejs-sqlite] ALTER COLUMN ${q} on ${t} 跳过: sqlite 不支持在线修改列类型/nullability/默认值,需手动重建表 (12 步流程),已忽略。`

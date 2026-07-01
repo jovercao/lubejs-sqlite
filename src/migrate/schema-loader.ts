@@ -17,6 +17,7 @@ import {
   SQL,
 } from 'lubejs';
 import { SqliteConnection } from '../core/connection';
+import { sqlifyLiteral } from '../core/types';
 import { normalizeDefault, normalizeSqliteColumnType } from './util';
 
 type DatabaseObject = {
@@ -54,15 +55,17 @@ export class SqliteSchemaLoader extends SchemaLoader {
     name?: string
   ): Promise<DatabaseObject[]> {
     // sqlite_master: type='table' 且排除 sqlite_ 前缀表、_cf_ 前缀表、迁移表。
-    const params: any[] = [LUBE_MIGRATE_TABLE_NAME];
-    let sql = `SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name <> ?`;
+    // 用 sqlifyLiteral 内联常量值,不依赖位置参数数组(core internalQuery 对数组参数按
+    // Object.entries 当命名参数处理,与 sqlite ? 位置占位符语义不符;且 LUBE_MIGRATE_TABLE_NAME
+    // 与 table name 均为安全常量,内联与 PRAGMA 字符串拼接风格一致)。
+    const excludeMigrate = sqlifyLiteral(LUBE_MIGRATE_TABLE_NAME);
+    let sql = `SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name <> ${excludeMigrate}`;
     if (name) {
       // sqlite 无 schema 概念,name 直接匹配表名
-      sql += ` AND name = ?`;
-      params.push(name);
+      sql += ` AND name = ${sqlifyLiteral(name)}`;
     }
     sql += ' ORDER BY name';
-    const { rows } = await this.connection.query(sql, params);
+    const { rows } = await this.connection.query(sql);
     return (rows as any[]).map((r) => ({
       name: r.name,
       // sqlite 无 schema,返回 undefined 对齐 mysql/pgsql(实体 generateSchema 不含 schema)
@@ -316,18 +319,34 @@ export class SqliteSchemaLoader extends SchemaLoader {
       groups.get(row.id)!.push(row);
     }
 
+    // 从 sqlite_master DDL 提取 FK 真名(PRAGMA foreign_key_list 不返回 FK 名)。
+    // sqlifier 建表内联:CONSTRAINT "name" FOREIGN KEY("col") REFERENCES "refTable"("refCol")
+    const ddlFkNames = await this._getFkNamesFromDdl(table);
+
     const result: ForeignKeySchema[] = [];
     for (const [id, items] of groups.entries()) {
       const head = items[0];
       // 若指定引用表,跳过非目标引用
       if (refTable && head.table !== refTable) continue;
 
-      const fkName = `FK_${table}_${id}`;
+      // 按 seq 排序多列
+      const sortedItems = items.sort((a, b) => a.seq - b.seq);
+      const fromCols = sortedItems.map((r) => r.from);
+      const refCols = sortedItems.map((r) => r.to);
+
+      // 匹配 DDL FK 名:from列+ref表+ref列 全匹配才用真名,否则回退合成名
+      const ddlMatch = ddlFkNames.find(
+        (f) =>
+          f.refTable === head.table &&
+          f.columns.length === fromCols.length &&
+          f.columns.every((c, i) => c === fromCols[i]) &&
+          f.refColumns.length === refCols.length &&
+          f.refColumns.every((c, i) => c === refCols[i])
+      );
+      const fkName = ddlMatch ? ddlMatch.name : `FK_${table}_${id}`;
       // 若指定 FK 名,跳过非目标 FK
       if (name && fkName !== name) continue;
 
-      // 按 seq 排序多列
-      const sortedItems = items.sort((a, b) => a.seq - b.seq);
       result.push({
         name: fkName,
         // sqlite 无 schema,referenceSchema 返回 undefined
@@ -335,9 +354,53 @@ export class SqliteSchemaLoader extends SchemaLoader {
         referenceTable: head.table,
         // JS 判断 isCascade(on_delete='CASCADE'),不把条件塞进 SELECT
         isCascade: head.on_delete === 'CASCADE',
-        columns: sortedItems.map((r) => r.from),
-        referenceColumns: sortedItems.map((r) => r.to),
+        columns: fromCols,
+        referenceColumns: refCols,
       } as ForeignKeySchema);
+    }
+    return result;
+  }
+
+  /**
+   * 从 sqlite_master 建表 DDL 提取外键约束名。
+   * PRAGMA foreign_key_list 不返回 FK 名,需解析 DDL。
+   * 匹配格式:CONSTRAINT "name" FOREIGN KEY("col1","col2") REFERENCES "refTable"("refCol1","refCol2")
+   * 兼容无引号标识符(sqlite 允许)。
+   */
+  private async _getFkNamesFromDdl(
+    table: string
+  ): Promise<
+    { name: string; columns: string[]; refTable: string; refColumns: string[] }[]
+  > {
+    const tableLiteral = sqlifyLiteral(table);
+    const { rows } = await this.connection.query(
+      `SELECT sql FROM sqlite_master WHERE type='table' AND name = ${tableLiteral}`
+    );
+    if (!rows || rows.length === 0) return [];
+    const ddl: string = rows[0].sql || '';
+    if (!ddl) return [];
+
+    const result: {
+      name: string;
+      columns: string[];
+      refTable: string;
+      refColumns: string[];
+    }[] = [];
+    // 正则:CONSTRAINT "name" FOREIGN KEY("col1", "col2") REFERENCES "refTable"("refCol1", "refCol2")
+    // 标识符可能带双引号也可能不带,兼容两种。[^)] 匹配换行,兼容多列换行排列。
+    const re =
+      /CONSTRAINT\s+"?(\w+)"?\s+FOREIGN\s+KEY\s*\(([^)]+)\)\s+REFERENCES\s+"?(\w+)"?\s*\(([^)]+)\)/gi;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(ddl)) !== null) {
+      const fkName = m[1];
+      const columns = m[2]
+        .split(',')
+        .map((s) => s.trim().replace(/^"|"$/g, ''));
+      const refTable = m[3].replace(/^"|"$/g, '');
+      const refColumns = m[4]
+        .split(',')
+        .map((s) => s.trim().replace(/^"|"$/g, ''));
+      result.push({ name: fkName, columns, refTable, refColumns });
     }
     return result;
   }

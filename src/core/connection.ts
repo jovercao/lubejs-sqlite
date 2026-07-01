@@ -26,19 +26,24 @@ export class SqliteConnection extends Connection {
 
   private _db?: Database;
 
-  protected async internalQuery(stmt: any): Promise<QueryResult<any, any, any>> {
+  protected async internalQuery(...args: any[]): Promise<QueryResult<any, any, any>> {
     // sqlite 库即文件(或 :memory:),无 CREATE/DROP DATABASE DDL。
     // connectToEmptyDb 等流程会发 dropDatabase.ifExists + createDatabase + changeDatabase,
     // 这里拦截:dropDatabase = 删除当前库所有表(保持连接可用,得到空库语义);
     // createDatabase / changeDatabase = no-op。
+    // 注意:必须用 ...args 转发全部参数,否则 query(sql, params) 的 params 会被丢弃
+    // (base ConnectionClass.internalQuery 也是 ...args 转发)。
+    const stmt = args[0];
     if (DropDatabase.isDropDatabase(stmt)) {
       await this._dropAllTables();
       return { rows: [], rowsAffected: 0, output: {} };
     }
     if (CreateDatabase.isCreateDatabase(stmt)) {
+      // 标记库为"已存在且受管理":existsDatabase 用 user_version 判断
+      await this._execPragma('user_version = 1');
       return { rows: [], rowsAffected: 0, output: {} };
     }
-    return super.internalQuery(stmt);
+    return super.internalQuery(...args);
   }
 
   /**
@@ -66,6 +71,8 @@ export class SqliteConnection extends Connection {
       await new Promise<void>((resolve, reject) => {
         this._db!.exec('PRAGMA foreign_keys = ON', (err) => err ? reject(err) : resolve());
       });
+      // 标记库为"空库":existsDatabase 用 user_version 判断
+      await this._execPragma('user_version = 0');
     } catch (err) {
       console.warn('Failed to drop all tables:', err);
     }

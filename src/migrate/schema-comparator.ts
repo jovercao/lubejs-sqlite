@@ -38,14 +38,10 @@ export class SqliteSchemaComparator extends SchemaComparator {
     if (path.endsWith('.isAscending') || path === 'tables[].indexes[].columns[].isAscending' || path === 'tables[].primaryKey.columns[].isAscending') {
       return true;
     }
-    // identity:对于 sqlite，容差策略：
-    // - 如果 source.isIdentity = true，target 是 INTEGER PRIMARY KEY（无论是否 AUTOINCREMENT）→ 相同
-    // - 否则严格比较
+    // identity:loader 已能正确识别 AUTOINCREMENT(查 sqlite_sequence 表),
+    // entity identity 列读回一致,收紧为严格比较(此前宽容差:任一侧 true 即
+    // 认为相等 → 掩盖真实差异)。
     if (path === 'tables[].columns[].isIdentity') {
-      if (left === true || right === true) {
-        // 只要有一侧是 identity，我们就认为是兼容的（sqlite 的 INTEGER PRIMARY KEY 就是自增的）
-        return true;
-      }
       return left === right;
     }
     // FK 名:sqlite 无显式名,容差

@@ -491,12 +491,13 @@ export class SqliteVirtualTranslator implements VirtualTranslator {
   /**
    * 数据库存在性。sqlite 库即文件/连接,无独立 database 概念。
    * migrate-cli 用 existsTargetDatabase 判断目标库是否"已存在且受管理":
-   * dropTargetDatabase 后应返回 false(空库),migrate 建表后应返回 true。
-   * 故语义映射为"当前库是否存在用户表"(sqlite_master 有非系统表)。
+   * dropTargetDatabase 后应返回 false(user_version=0),migrate 建表后应返回 true(user_version=1)。
+   * 故语义映射为 PRAGMA user_version:CreateDatabase 时置 1,_dropAllTables 时置 0。
+   * (此前用 sqlite_master 查用户表,但 getDbSchema 不建表也查表,语义不符)
    */
   existsDatabase(_database: string): Condition {
     return SQL.raw(
-      `EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%')`
+      `EXISTS(SELECT 1 FROM pragma_user_version WHERE user_version <> 0)`
     ) as any;
   }
 

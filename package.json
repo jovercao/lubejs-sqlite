@@ -1,6 +1,6 @@
 {
   "name": "lubejs-sqlite",
-  "version": "3.0.0-preview08",
+  "version": "3.0.0-rc.1",
   "description": "The lubejs driver for sqlite.",
   "main": "index.js",
   "engines": {
@@ -18,7 +18,7 @@
     "test": "mocha --require ts-node/register/transpile-only --extension ts --timeout 0 'src/__tests__/**/*.test.ts'"
   },
   "dependencies": {
-    "lubejs": "file:/mnt/d/workspace/@jover/lubejs/lubejs/dist/lubejs-3.0.0-preview08.tgz",
+    "lubejs": "file:/mnt/d/workspace/@jover/lubejs/lubejs/dist/lubejs-3.0.0-rc.1.tgz",
     "lubejs-sqlite": "file:/mnt/d/workspace/@jover/lubejs/lubejs-sqlite/dist/lubejs-sqlite-3.0.0-preview08.tgz",
     "sqlite3": "^5.1.0"
   },

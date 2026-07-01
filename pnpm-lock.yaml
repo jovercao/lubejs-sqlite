@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       lubejs:
-        specifier: file:/mnt/d/workspace/@jover/lubejs/lubejs/dist/lubejs-3.0.0-preview08.tgz
-        version: file:../lubejs/dist/lubejs-3.0.0-preview08.tgz(@types/node@14.18.63)(typescript@6.0.3)
+        specifier: file:/mnt/d/workspace/@jover/lubejs/lubejs/dist/lubejs-3.0.0-rc.1.tgz
+        version: file:../lubejs/dist/lubejs-3.0.0-rc.1.tgz(@types/node@14.18.63)(typescript@6.0.3)
       lubejs-sqlite:
         specifier: file:/mnt/d/workspace/@jover/lubejs/lubejs-sqlite/dist/lubejs-sqlite-3.0.0-preview08.tgz
         version: file:dist/lubejs-sqlite-3.0.0-preview08.tgz(@types/node@14.18.63)(typescript@6.0.3)
@@ -825,8 +825,8 @@ packages:
     version: 3.0.0-preview08
     engines: {node: '>=12.0'}
 
-  lubejs@file:../lubejs/dist/lubejs-3.0.0-preview08.tgz:
-    resolution: {integrity: sha512-I4nndXfbZkJi21vdo0mwWdU1CVwxJ3i0CjE7BBe8Qdkmt5ZbHAwLOedrM0eAX2VF8LfSgD35KzZ2L8tX81Z1Tw==, tarball: file:../lubejs/dist/lubejs-3.0.0-preview08.tgz}
+  lubejs@file:../lubejs/dist/lubejs-3.0.0-rc.1.tgz:
+    resolution: {integrity: sha512-I4nndXfbZkJi21vdo0mwWdU1CVwxJ3i0CjE7BBe8Qdkmt5ZbHAwLOedrM0eAX2VF8LfSgD35KzZ2L8tX81Z1Tw==, tarball: file:../lubejs/dist/lubejs-3.0.0-rc.1.tgz}
     version: 3.0.0-preview08
     engines: {node: '>=12.0'}
     hasBin: true
@@ -2145,7 +2145,7 @@ snapshots:
 
   lubejs-sqlite@file:dist/lubejs-sqlite-3.0.0-preview08.tgz(@types/node@14.18.63)(typescript@6.0.3):
     dependencies:
-      lubejs: file:../lubejs/dist/lubejs-3.0.0-preview08.tgz(@types/node@14.18.63)(typescript@6.0.3)
+      lubejs: file:../lubejs/dist/lubejs-3.0.0-rc.1.tgz(@types/node@14.18.63)(typescript@6.0.3)
       sqlite3: 5.1.7
     transitivePeerDependencies:
       - '@swc/core'
@@ -2155,7 +2155,7 @@ snapshots:
       - supports-color
       - typescript
 
-  lubejs@file:../lubejs/dist/lubejs-3.0.0-preview08.tgz(@types/node@14.18.63)(typescript@6.0.3):
+  lubejs@file:../lubejs/dist/lubejs-3.0.0-rc.1.tgz(@types/node@14.18.63)(typescript@6.0.3):
     dependencies:
       colors: 1.4.0
       commander: 7.2.0

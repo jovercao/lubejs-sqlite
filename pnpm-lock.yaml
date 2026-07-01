@@ -821,7 +821,7 @@ packages:
     engines: {node: '>=10'}
 
   lubejs-sqlite@file:dist/lubejs-sqlite-3.0.0-preview08.tgz:
-    resolution: {integrity: sha512-Fegb/wCEhZHzPvULDbdCf2cXmQ9k37kX6cmDPX2MtlVl1qrPrR3yer9h2KEhPHqSpxAcApodnDAPSyzy2MU6IA==, tarball: file:dist/lubejs-sqlite-3.0.0-preview08.tgz}
+    resolution: {integrity: sha512-Ep1hOlHMd5awU4THOCG5hvVrkDH0PKMnXrL+pQSFvgmCROnGOUTXS9afU+r0YKbSeNTF91wRfcbX9HVEspxgQg==, tarball: file:dist/lubejs-sqlite-3.0.0-preview08.tgz}
     version: 3.0.0-preview08
     engines: {node: '>=12.0'}
 

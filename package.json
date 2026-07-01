@@ -14,7 +14,8 @@
     "build": "pnpm run clean && pnpm run lint && tsc && pnpm run pack",
     "clean": "node scripts/build.js clean dist",
     "pack": "node scripts/build.js pack",
-    "lint": "eslint --fix ./src --ext .ts"
+    "lint": "eslint --fix ./src --ext .ts",
+    "test": "mocha --require ts-node/register/transpile-only --extension ts --timeout 0 'src/__tests__/**/*.test.ts'"
   },
   "dependencies": {
     "lubejs": "file:/mnt/d/workspace/@jover/lubejs/lubejs/dist/lubejs-3.0.0-preview08.tgz",

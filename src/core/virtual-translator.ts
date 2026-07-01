@@ -481,19 +481,23 @@ export class SqliteVirtualTranslator implements VirtualTranslator {
    * 表存在性。sqlite 通过 sqlite_master 表查询。
    */
   existsTable(name: XExpression<string>): Condition {
-    // 注意:name 是 XExpression<string>,但 SQL.exists 需要完整的 SQL 构建
-    // 暂时抛错,在 migrate 阶段(Task 7)完善实现
-    throw new Error(
-      'SqliteVirtualTranslator.existsTable will be implemented in migrate stage.'
-    );
+    const n = typeof name === 'string' ? name : (name as any)?.name ?? String(name);
+    const nameSql = this.sqlifyLiteral(n);
+    return SQL.raw(
+      `EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=${nameSql})`
+    ) as any;
   }
 
   /**
-   * 数据库存在性。sqlite 库即文件,简化返回 true(1)。
+   * 数据库存在性。sqlite 库即文件/连接,无独立 database 概念。
+   * migrate-cli 用 existsTargetDatabase 判断目标库是否"已存在且受管理":
+   * dropTargetDatabase 后应返回 false(空库),migrate 建表后应返回 true。
+   * 故语义映射为"当前库是否存在用户表"(sqlite_master 有非系统表)。
    */
-  existsDatabase(database: string): Condition {
-    // sqlite 数据库即文件,简化处理:恒返回 true
-    return SQL.raw('1') as any;
+  existsDatabase(_database: string): Condition {
+    return SQL.raw(
+      `EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%')`
+    ) as any;
   }
 
   existsView(name: XExpression<string>): Condition {

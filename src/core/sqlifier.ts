@@ -222,12 +222,26 @@ export class SqliteSqlifier extends Sqlifier {
   }
 
   protected sqlifyAlterTable(statement: AlterTable<string>): SqlCommand {
-    let sql = `ALTER TABLE ${this.sqlifyObjectName(statement.$name)}`;
+    // sqlite ALTER TABLE 仅支持: RENAME TABLE / RENAME COLUMN / ADD COLUMN / DROP COLUMN(3.35+)。
+    // 不支持 ADD CONSTRAINT / DROP CONSTRAINT(表级 FK/PK/UNIQUE/CHECK)。
+    // core sync 分两步建表(先表后 FK 避循环依赖),第二步 alter add FK 在 sqlite 不可行——
+    // FK 应在建表时内联(sqlifyCreateTable 已处理),alter 阶段的表级约束成员跳过(警告)。
+    const addColumns: string[] = [];
     if (statement.$adds) {
-      sql += ' ADD ';
-      sql += statement.$adds
-        .map((member: any) => this.sqlifyTableMember(member))
-        .join(',\n  ');
+      for (const member of statement.$adds) {
+        if (ColumnDeclareForAdd.isColumnDeclareForAdd(member)) {
+          addColumns.push(this.sqlifyTableMember(member));
+        } else {
+          // ForeignKey/PrimaryKey/UniqueKey/Check 等表级约束:sqlite 不支持后加,跳过
+          console.warn(
+            `[lubejs-sqlite] ALTER TABLE ADD CONSTRAINT 跳过:sqlite 不支持后加表级约束(FK 应在建表时内联)。table=${this.sqlifyObjectName(statement.$name)}`
+          );
+        }
+      }
+    }
+    let sql = `ALTER TABLE ${this.sqlifyObjectName(statement.$name)}`;
+    if (addColumns.length > 0) {
+      sql += ' ADD ' + addColumns.join(',\n  ');
     }
     if (statement.$drop) {
       sql += ' DROP ';
@@ -241,6 +255,10 @@ export class SqliteSqlifier extends Sqlifier {
     if (statement.$alterColumn) {
       // sqlite 不支持 ALTER COLUMN(仅支持重命名表、重命名列、添加列)
       throw new Error('Sqlite does not support ALTER COLUMN; recreate table instead.');
+    }
+    // 无有效子句(adds 全是表级约束被跳过,且无 drop/alterColumn):返回空 SQL,connection 层跳过
+    if (addColumns.length === 0 && !statement.$drop && !statement.$alterColumn) {
+      return { sql: '' };
     }
     return { sql };
   }

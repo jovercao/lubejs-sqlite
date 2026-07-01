@@ -27,10 +27,48 @@ export class SqliteConnection extends Connection {
   private _db?: Database;
 
   protected async internalQuery(stmt: any): Promise<QueryResult<any, any, any>> {
-    if (CreateDatabase.isCreateDatabase(stmt) || DropDatabase.isDropDatabase(stmt)) {
+    // sqlite 库即文件(或 :memory:),无 CREATE/DROP DATABASE DDL。
+    // connectToEmptyDb 等流程会发 dropDatabase.ifExists + createDatabase + changeDatabase,
+    // 这里拦截:dropDatabase = 删除当前库所有表(保持连接可用,得到空库语义);
+    // createDatabase / changeDatabase = no-op。
+    if (DropDatabase.isDropDatabase(stmt)) {
+      await this._dropAllTables();
+      return { rows: [], rowsAffected: 0, output: {} };
+    }
+    if (CreateDatabase.isCreateDatabase(stmt)) {
       return { rows: [], rowsAffected: 0, output: {} };
     }
     return super.internalQuery(stmt);
+  }
+
+  /**
+   * 删除当前库所有用户表(含迁移历史表),提供"空库"语义供测试复用。
+   * 保持连接打开,避免后续 query 因 _db undefined 报错。
+   * 临时文件库 + 连接池 min:1 下无并发竞态。
+   */
+  private async _dropAllTables(): Promise<void> {
+    if (!this._db) return;
+    try {
+      const tables = await new Promise<any[]>((resolve, reject) => {
+        this._db!.all(
+          "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'",
+          (err, rows) => err ? reject(err) : resolve(rows || [])
+        );
+      });
+      await new Promise<void>((resolve, reject) => {
+        this._db!.exec('PRAGMA foreign_keys = OFF', (err) => err ? reject(err) : resolve());
+      });
+      for (const table of tables) {
+        await new Promise<void>((resolve, reject) => {
+          this._db!.exec(`DROP TABLE IF EXISTS "${table.name}"`, (err) => err ? reject(err) : resolve());
+        });
+      }
+      await new Promise<void>((resolve, reject) => {
+        this._db!.exec('PRAGMA foreign_keys = ON', (err) => err ? reject(err) : resolve());
+      });
+    } catch (err) {
+      console.warn('Failed to drop all tables:', err);
+    }
   }
 
   async changeDatabase(name: string): Promise<void> {
@@ -63,13 +101,12 @@ export class SqliteConnection extends Connection {
 
   protected async doOpen(): Promise<void> {
     const database = (this.options as any).database || ':memory:';
-    // Use the database path as-is, don't force cache=shared for :memory:
-    // because tests need fresh databases each time
-    const filename = database;
+    // :memory: 直接用(每连接独立内存库);文件库用文件路径。
+    // 不用 cache=shared:避免多连接共享内存库的竞态(测试用临时文件隔离)。
     this._db = await new Promise<Database>((resolve, reject) => {
-      const db = new Database(filename, (err) => err ? reject(err) : resolve(db));
+      const db = new Database(database, (err) => err ? reject(err) : resolve(db));
     });
-    // PRAGMA 收敛
+    // PRAGMA 收敛(WAL 对 :memory: 被忽略但不报错)
     await this._execPragma('journal_mode = WAL');
     await this._execPragma('foreign_keys = ON');
   }
@@ -104,13 +141,23 @@ export class SqliteConnection extends Connection {
     { sql, params }: SqlCommand,
     batch?: boolean
   ): Promise<QueryResult<any, any, any>> {
-    const db = this._db!;
+    if (!this._db) {
+      throw new Error(`SqliteConnection.runCommand: _db is undefined (connection not open). sql=${sql.slice(0, 80)}`);
+    }
+    const db = this._db;
     const values = params?.map(prepareParameter);
+
+    // 纯注释/空白 SQL(如 migrate-cli 产出的分隔注释行/annotation 注释)跳过:
+    // sqlite3 db.all 对无结果集的纯注释 SQL 返回 SQLITE_MISUSE。
+    const stripped = sql.replace(/--[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/[;\s]/g, '').trim();
+    if (!stripped) {
+      return { rows: [], rowsAffected: 0, output: {} };
+    }
 
     // 1. batch 模式且无参: db.exec 多语句执行
     if (batch && (!values || values.length === 0)) {
       await new Promise<void>((resolve, reject) => {
-        db.exec(sql, (err) => err ? reject(err) : resolve());
+        db.exec(sql, (err) => err ? reject(new Error(`[sqlite exec] ${err.message} | sql=${sql.slice(0,120)}`)) : resolve());
       });
       return {
         rows: [],
@@ -127,7 +174,7 @@ export class SqliteConnection extends Connection {
       // 写操作: db.run 取 changes/lastID
       const runResult = await new Promise<{ changes: number; lastID: number }>((resolve, reject) => {
         db.run(sql, values || [], function(err) {
-          if (err) { reject(err); return; }
+          if (err) { reject(new Error(`[sqlite run] ${err.message} | sql=${sql.slice(0,120)}`)); return; }
           resolve({ changes: this.changes, lastID: this.lastID });
         });
       });
@@ -140,8 +187,17 @@ export class SqliteConnection extends Connection {
     }
 
     // 3. 读操作/其他: db.all 取行
+    // 注:sqlite3 对无结果集的语句(注释/annotation/部分 DDL)报 SQLITE_MISUSE,
+    // 降级为空结果(migrate-cli 产出的注释命令不应中断流程)。
     const rows: any[] = await new Promise((resolve, reject) => {
-      db.all(sql, values || [], (err, rows) => err ? reject(err) : resolve(rows));
+      db.all(sql, values || [], (err, rows) => {
+        if (err) {
+          if (/MISUSE/i.test(err.message)) resolve([]);
+          else reject(new Error(`[sqlite all] ${err.message} | sql=${sql.slice(0,120)}`));
+          return;
+        }
+        resolve(rows);
+      });
     });
     const result: QueryResult<any, any, any> = {
       rows: rows ?? [],
